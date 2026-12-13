@@ -78,6 +78,58 @@ Our goal is to make worker hiring, machinery rental, and home services easier to
 
 Currently under development.
 
+## Local Setup
+
+### Prerequisites
+
+- Node.js 20+ and npm (for `frontend/`)
+- Java 21 (for `backend/`, uses the included Maven Wrapper `mvnw` / `mvnw.cmd`)
+- PostgreSQL with PostGIS extension (for database features)
+
+### 1. Environment Variables
+
+Copy `.env.example` to `.env` in the root folder and update the values for your local machine:
+
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 2. Run the Backend (Spring Boot)
+
+Make sure `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` are set in your environment (or exported from `.env`), then run:
+
+**Windows (PowerShell):**
+
+```powershell
+cd backend
+.\mvnw.cmd spring-boot:run
+```
+
+**macOS / Linux:**
+
+```bash
+cd backend
+./mvnw spring-boot:run
+```
+
+Backend runs at `http://localhost:8080` (health check: `GET /api/health`).
+
+### 3. Run the Frontend (Next.js)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend runs at `http://localhost:3000`.
+
 ---
 
 **KormoBazar**  
