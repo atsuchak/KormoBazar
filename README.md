@@ -133,4 +133,4 @@ Frontend runs at `http://localhost:3000`.
 ---
 
 **KormoBazar**  
-Direct hiring. No middlemen.
+Direct hiring. No middlemen. develop by pentabyte
