@@ -31,7 +31,7 @@ class AuthControllerTest {
     void signupReturnsCreatedForValidRequest() throws Exception {
         AuthResponse response = new AuthResponse(
                 1L, "Rahim Mia", "rahim_mia", "rahim@example.com",
-                UserRole.CUSTOMER, false, "Account created successfully."
+                UserRole.CUSTOMER, false, 25, "Account created successfully."
         );
         when(authService.signup(any())).thenReturn(response);
 
@@ -80,7 +80,7 @@ class AuthControllerTest {
     void loginReturnsOkForValidCredentials() throws Exception {
         AuthResponse response = new AuthResponse(
                 1L, "Rahim Mia", "rahim_mia", "rahim@example.com",
-                UserRole.WORKER, false, "Logged in successfully"
+                UserRole.WORKER, false, 25, "Logged in successfully"
         );
         when(authService.login(any())).thenReturn(response);
 

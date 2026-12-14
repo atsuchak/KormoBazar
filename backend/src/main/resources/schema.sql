@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
     address TEXT,
     location GEOGRAPHY(Point, 4326),
     is_otp_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_address_verified BOOLEAN NOT NULL DEFAULT FALSE,
     is_nid_verified BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
