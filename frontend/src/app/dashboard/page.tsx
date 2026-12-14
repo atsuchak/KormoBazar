@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CustomerShell } from "@/components/dashboard/CustomerShell";
 import type { SidebarItemKey } from "@/components/dashboard/CustomerSidebar";
 import {
@@ -40,16 +40,29 @@ type ModalState =
   | { type: "subpage_soon" }
   | { type: "details"; item: UnifiedListingCard };
 
-export default function CustomerDashboardPage() {
+function CustomerDashboardContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [lang, setLang] = useState<Language>("bn");
   const [searchQuery, setSearchQuery] = useState("");
-  const [filter, setFilter] = useState<MarketplaceFilter>("ALL");
-  const [activeNav, setActiveNav] = useState<SidebarItemKey>("dashboard");
   const [data, setData] = useState<CustomerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>({ type: "none" });
+
+  const tabParam = searchParams.get("tab");
+  const activeNav: SidebarItemKey =
+    tabParam === "labor" || tabParam === "machinery" || tabParam === "services"
+      ? tabParam
+      : "dashboard";
+  const filter: MarketplaceFilter =
+    tabParam === "labor"
+      ? "LABOR"
+      : tabParam === "machinery"
+        ? "MACHINERY"
+        : tabParam === "services"
+          ? "SERVICE"
+          : "ALL";
 
   const copy = customerDashboardContent[lang];
 
@@ -126,25 +139,16 @@ export default function CustomerDashboardPage() {
     profile?.checklist.find((item) => item.key === "address_verified")?.completed ?? false;
 
   const handleSelectNav = (key: SidebarItemKey) => {
-    setActiveNav(key);
     if (key === "dashboard") {
-      setFilter("ALL");
+      router.replace("/dashboard", { scroll: false });
       return;
     }
-    if (key === "labor") {
-      setFilter("LABOR");
-      return;
-    }
-    if (key === "machinery") {
-      setFilter("MACHINERY");
-      return;
-    }
-    if (key === "services") {
-      setFilter("SERVICE");
+    if (key === "labor" || key === "machinery" || key === "services") {
+      router.replace(`/dashboard?tab=${key}`, { scroll: false });
       return;
     }
     if (key === "profile") {
-      setModal({ type: "profile_next" });
+      router.push("/profile");
       return;
     }
     if (!profileCompleted) {
@@ -152,6 +156,19 @@ export default function CustomerDashboardPage() {
       return;
     }
     setModal({ type: "subpage_soon" });
+  };
+
+  const handleSelectFilter = (nextFilter: MarketplaceFilter) => {
+    if (nextFilter === "ALL") {
+      router.replace("/dashboard", { scroll: false });
+      return;
+    }
+    const tabMap: Record<Exclude<MarketplaceFilter, "ALL">, string> = {
+      LABOR: "labor",
+      MACHINERY: "machinery",
+      SERVICE: "services",
+    };
+    router.replace(`/dashboard?tab=${tabMap[nextFilter]}`, { scroll: false });
   };
 
   const handleGatedAction = () => {
@@ -332,6 +349,7 @@ export default function CustomerDashboardPage() {
       activeItem={activeNav}
       fullName={profile.fullName}
       username={profile.username}
+      profileImageUrl={profile.profileImageUrl}
       completionPercentage={completionPercentage}
       unreadNotifications={stats.unreadNotificationsCount}
       searchQuery={searchQuery}
@@ -466,7 +484,7 @@ export default function CustomerDashboardPage() {
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setFilter(key)}
+                    onClick={() => handleSelectFilter(key)}
                     className={`rounded-lg px-3.5 py-1.5 whitespace-nowrap transition-all ${
                       filter === key
                         ? "bg-white font-semibold text-slate-900 shadow-xs"
@@ -501,7 +519,7 @@ export default function CustomerDashboardPage() {
 
                 <button
                   type="button"
-                  onClick={() => setModal({ type: "profile_next" })}
+                  onClick={() => router.push("/profile")}
                   className="shrink-0 self-start rounded-lg border border-sky-300 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-sky-800 shadow-2xs transition-colors hover:bg-sky-100/60 sm:self-center"
                 >
                   {copy.marketplace.locationNoticeCta}
@@ -749,7 +767,7 @@ export default function CustomerDashboardPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModal({ type: "profile_next" })}
+                    onClick={() => router.push("/profile")}
                     className="rounded-lg bg-slate-900 px-4 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"
                   >
                     {copy.modals.gateAction}
@@ -847,5 +865,19 @@ export default function CustomerDashboardPage() {
         </div>
       )}
     </CustomerShell>
+  );
+}
+
+export default function CustomerDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#fafafa] text-sm text-slate-500">
+          Loading...
+        </div>
+      }
+    >
+      <CustomerDashboardContent />
+    </Suspense>
   );
 }

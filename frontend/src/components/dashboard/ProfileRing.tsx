@@ -4,12 +4,16 @@ interface ProfileRingProps {
   percentage: number;
   size?: number;
   strokeWidth?: number;
+  avatarUrl?: string | null;
+  alt?: string;
 }
 
 export function ProfileRing({
   percentage,
   size = 36,
   strokeWidth = 3.5,
+  avatarUrl,
+  alt = "Profile",
 }: ProfileRingProps) {
   const clamped = Math.max(0, Math.min(100, percentage));
   const radius = (size - strokeWidth) / 2;
@@ -47,9 +51,21 @@ export function ProfileRing({
           }`}
         />
       </svg>
-      <span className="absolute text-[9px] font-bold tracking-tight text-slate-700">
-        {clamped}%
-      </span>
+      {avatarUrl ? (
+        <img
+          src={avatarUrl}
+          alt={alt}
+          className="absolute rounded-full object-cover"
+          style={{
+            width: Math.max(16, size - strokeWidth * 2 - 4),
+            height: Math.max(16, size - strokeWidth * 2 - 4),
+          }}
+        />
+      ) : (
+        <span className="absolute text-[9px] font-bold tracking-tight text-slate-700">
+          {clamped}%
+        </span>
+      )}
     </div>
   );
 }

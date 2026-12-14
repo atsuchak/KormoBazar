@@ -13,6 +13,7 @@ interface CustomerShellProps {
   activeItem: SidebarItemKey;
   fullName: string;
   username: string;
+  profileImageUrl?: string | null;
   completionPercentage: number;
   unreadNotifications: number;
   searchQuery: string;
@@ -29,6 +30,7 @@ export function CustomerShell({
   activeItem,
   fullName,
   username,
+  profileImageUrl,
   completionPercentage,
   unreadNotifications,
   searchQuery,
@@ -51,6 +53,7 @@ export function CustomerShell({
         completionPercentage={completionPercentage}
         fullName={fullName}
         username={username}
+        profileImageUrl={profileImageUrl}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
         onSelectNav={onSelectNav}
@@ -133,10 +136,16 @@ export function CustomerShell({
               <button
                 type="button"
                 onClick={() => onSelectNav("profile")}
-                title={copy.topbar.profileCompleteLabel}
+                title={`${copy.nav.profile} (${completionPercentage}%)`}
                 className="rounded-full p-0.5 transition-transform hover:scale-105"
               >
-                <ProfileRing percentage={completionPercentage} size={34} strokeWidth={3} />
+                <ProfileRing
+                  percentage={completionPercentage}
+                  size={36}
+                  strokeWidth={3}
+                  avatarUrl={profileImageUrl}
+                  alt={fullName}
+                />
               </button>
             </div>
           </div>

@@ -122,7 +122,7 @@ export const customerDashboardContent: Record<Language, DashboardCopy> = {
       checklistLabels: {
         full_name: "পুরো নাম",
         email: "ইমেইল",
-        email_verified: "ইমেইল OTP",
+        email_verified: "ইমেইল যাচাই",
         phone: "মোবাইল নম্বর",
         address_verified: "ঠিকানা ও ম্যাপ",
         nid_verified: "এনআইডি",
@@ -188,7 +188,7 @@ export const customerDashboardContent: Record<Language, DashboardCopy> = {
       gateDesc:
         "আপনি সব তালিকা দেখতে ও তুলনা করতে পারবেন। তবে কাজ পোস্ট বা বুকিং দেওয়ার আগে প্রোফাইল যাচাই সম্পন্ন করতে হবে।",
       gateMissingTitle: "বাকি থাকা ধাপসমূহ:",
-      gateAction: "প্রোফাইল সেটআপ দেখুন",
+      gateAction: "প্রোফাইল পেজে যান",
       close: "বন্ধ করুন",
       profileNextTitle: "প্রোফাইল সেটআপ পেজ পরের ধাপে আসছে",
       profileNextDesc:
@@ -229,7 +229,7 @@ export const customerDashboardContent: Record<Language, DashboardCopy> = {
       checklistLabels: {
         full_name: "Full Name",
         email: "Email",
-        email_verified: "Email OTP",
+        email_verified: "Email Verified",
         phone: "Phone",
         address_verified: "Address & Map",
         nid_verified: "NID",
@@ -295,7 +295,7 @@ export const customerDashboardContent: Record<Language, DashboardCopy> = {
       gateDesc:
         "You can browse all listings freely. Posting jobs and booking require 100% profile verification.",
       gateMissingTitle: "Remaining steps:",
-      gateAction: "Profile Setup Info",
+      gateAction: "Go to Profile",
       close: "Close",
       profileNextTitle: "Profile Setup Page Comes Next",
       profileNextDesc:

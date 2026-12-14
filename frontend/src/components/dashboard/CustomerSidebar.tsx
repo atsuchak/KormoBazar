@@ -18,6 +18,7 @@ interface CustomerSidebarProps {
   completionPercentage: number;
   fullName: string;
   username: string;
+  profileImageUrl?: string | null;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onSelectNav: (key: SidebarItemKey) => void;
@@ -79,19 +80,19 @@ export function CustomerSidebar({
   completionPercentage,
   fullName,
   username,
+  profileImageUrl,
   mobileOpen,
   onCloseMobile,
   onSelectNav,
   onLogout,
 }: CustomerSidebarProps) {
-  const navItems: Array<{ key: SidebarItemKey; label: string; dot?: boolean }> = [
+  const navItems: Array<{ key: SidebarItemKey; label: string }> = [
     { key: "dashboard", label: copy.nav.dashboard },
     { key: "labor", label: copy.nav.labor },
     { key: "machinery", label: copy.nav.machinery },
     { key: "services", label: copy.nav.services },
     { key: "myPosts", label: copy.nav.myPosts },
     { key: "bookings", label: copy.nav.bookings },
-    { key: "profile", label: copy.nav.profile, dot: completionPercentage < 100 },
   ];
 
   const initials = (fullName || "KB")
@@ -147,9 +148,6 @@ export function CustomerSidebar({
                   <NavIcon item={item.key} />
                   <span>{item.label}</span>
                 </span>
-                {item.dot && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                )}
               </button>
             );
           })}
@@ -157,15 +155,58 @@ export function CustomerSidebar({
       </div>
 
       <div className="space-y-2 border-t border-slate-200/70 pt-4">
-        <div className="flex items-center gap-2.5 px-2.5 py-1.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200/80 text-xs font-semibold text-slate-700">
-            {initials}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectNav("profile");
+            onCloseMobile();
+          }}
+          title={copy.nav.profile}
+          className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+            activeItem === "profile"
+              ? "bg-slate-900 text-white"
+              : "hover:bg-slate-100/90"
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            {profileImageUrl ? (
+              <img
+                src={profileImageUrl}
+                alt={fullName}
+                className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+              />
+            ) : (
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                  activeItem === "profile"
+                    ? "bg-white/15 text-white"
+                    : "bg-slate-200/80 text-slate-700"
+                }`}
+              >
+                {initials}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p
+                className={`truncate text-[13px] font-semibold ${
+                  activeItem === "profile" ? "text-white" : "text-slate-800"
+                }`}
+              >
+                {fullName}
+              </p>
+              <p
+                className={`truncate text-xs ${
+                  activeItem === "profile" ? "text-slate-300" : "text-slate-400"
+                }`}
+              >
+                @{username}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-semibold text-slate-800">{fullName}</p>
-            <p className="truncate text-xs text-slate-400">@{username}</p>
-          </div>
-        </div>
+          {completionPercentage < 100 && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+          )}
+        </button>
 
         <button
           type="button"

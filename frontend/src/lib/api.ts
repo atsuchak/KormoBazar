@@ -45,6 +45,7 @@ export interface CustomerDashboardData {
     email: string;
     phone: string | null;
     address: string | null;
+    profileImageUrl: string | null;
     role: UserRole;
     profileCompleted: boolean;
     completionPercentage: number;
@@ -107,20 +108,62 @@ export interface CustomerDashboardData {
   };
 }
 
+export interface UserProfileData {
+  id: number;
+  fullName: string;
+  username: string;
+  email: string;
+  phone: string | null;
+  address: string | null;
+  profileImageUrl: string | null;
+  role: UserRole;
+  emailVerified: boolean;
+  addressVerified: boolean;
+  nidVerified: boolean;
+  otpVerified: boolean;
+  profileCompleted: boolean;
+  completionPercentage: number;
+  checklist: ProfileChecklistItem[];
+  location: {
+    latitude: number;
+    longitude: number;
+  } | null;
+}
+
+export interface UpdateProfilePayload {
+  fullName: string;
+  phone: string;
+}
+
+export interface VerifyLocationPayload {
+  address: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface EmailVerifyResult {
+  userId: number;
+  email: string;
+  message: string;
+}
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8080";
 
 const SESSION_STORAGE_KEY = "kormobazar_session";
 
-async function postAuth<TPayload>(path: string, payload: TPayload): Promise<AuthResponse> {
+async function requestJson<TResponse>(path: string, init?: RequestInit): Promise<TResponse> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
   });
 
   const data = (await res.json().catch(() => null)) as
-    | (AuthResponse & { message?: string })
+    | (TResponse & { message?: string })
     | null;
 
   if (!res.ok) {
@@ -135,29 +178,73 @@ async function postAuth<TPayload>(path: string, payload: TPayload): Promise<Auth
 }
 
 export function signupUser(payload: SignupPayload): Promise<AuthResponse> {
-  return postAuth("/api/auth/signup", payload);
+  return requestJson<AuthResponse>("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function loginUser(payload: LoginPayload): Promise<AuthResponse> {
-  return postAuth("/api/auth/login", payload);
+  return requestJson<AuthResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
-export async function fetchCustomerDashboard(userId: number): Promise<CustomerDashboardData> {
-  const res = await fetch(`${API_BASE_URL}/api/customer/dashboard?userId=${userId}`, {
+export function fetchCustomerDashboard(userId: number): Promise<CustomerDashboardData> {
+  return requestJson<CustomerDashboardData>(`/api/customer/dashboard?userId=${userId}`, {
     method: "GET",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
   });
+}
 
-  const data = (await res.json().catch(() => null)) as
-    | (CustomerDashboardData & { message?: string })
-    | null;
+export function fetchUserProfile(userId: number): Promise<UserProfileData> {
+  return requestJson<UserProfileData>(`/api/profile?userId=${userId}`, {
+    method: "GET",
+  });
+}
 
-  if (!res.ok || !data) {
-    throw new Error(data?.message || "Failed to load dashboard data.");
-  }
+export function updateUserProfile(
+  userId: number,
+  payload: UpdateProfilePayload
+): Promise<UserProfileData> {
+  return requestJson<UserProfileData>(`/api/profile?userId=${userId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
 
-  return data;
+export function verifyUserLocation(
+  userId: number,
+  payload: VerifyLocationPayload
+): Promise<UserProfileData> {
+  return requestJson<UserProfileData>(`/api/profile/location?userId=${userId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendEmailVerificationLink(userId: number): Promise<{ message: string }> {
+  return requestJson<{ message: string }>(
+    `/api/profile/send-verification-email?userId=${userId}`,
+    { method: "POST" }
+  );
+}
+
+export function verifyEmailByToken(token: string): Promise<EmailVerifyResult> {
+  return requestJson<EmailVerifyResult>(
+    `/api/profile/verify-email?token=${encodeURIComponent(token)}`,
+    { method: "POST" }
+  );
+}
+
+export function updateUserAvatar(
+  userId: number,
+  imageDataUrl: string | null
+): Promise<UserProfileData> {
+  return requestJson<UserProfileData>(`/api/profile/avatar?userId=${userId}`, {
+    method: "PUT",
+    body: JSON.stringify({ imageDataUrl }),
+  });
 }
 
 export function saveUserSession(user: AuthResponse): void {
