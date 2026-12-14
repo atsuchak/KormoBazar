@@ -2,25 +2,58 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #0f172a;
+  --primary: #16a34a;
+  --primary-soft: #f0fdf4;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-bangla: var(--font-bangla);
+  --font-english: var(--font-english);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-bangla), sans-serif;
+}
+
+.font-bangla-mode {
+  font-family: var(--font-bangla), sans-serif;
+}
+
+.font-english-mode {
+  font-family: var(--font-english), sans-serif;
+}
+
+@keyframes slideInFromLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideOutToRight {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.animate-slide-in-ltr {
+  animation: slideInFromLeft 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-slide-out-ltr {
+  animation: slideOutToRight 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
