@@ -22,6 +22,7 @@ public record CustomerDashboardResponse(
             String email,
             String phone,
             String address,
+            String profileImageUrl,
             UserRole role,
             boolean profileCompleted,
             int completionPercentage,

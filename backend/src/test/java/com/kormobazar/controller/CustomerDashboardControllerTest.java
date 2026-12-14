@@ -39,6 +39,7 @@ class CustomerDashboardControllerTest {
                         "rahim@example.com",
                         null,
                         null,
+                        null,
                         UserRole.CUSTOMER,
                         false,
                         25,

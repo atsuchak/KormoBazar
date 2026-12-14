@@ -52,14 +52,14 @@ public class CustomerDashboardService {
         return new CustomerDashboardResponse(profile, stats, recentBookings, preview);
     }
 
-    private static ProfileSummary buildProfileSummary(User user) {
+    public static List<ChecklistItem> buildChecklist(User user) {
         boolean hasName = user.getFullName() != null && !user.getFullName().isBlank();
         boolean hasEmail = user.getEmail() != null && !user.getEmail().isBlank();
         boolean hasPhone = user.getPhone() != null && !user.getPhone().isBlank();
         boolean hasVerifiedAddress =
                 user.getAddress() != null && !user.getAddress().isBlank() && user.isAddressVerified();
 
-        List<ChecklistItem> checklist = List.of(
+        return List.of(
                 new ChecklistItem("full_name", 15, hasName),
                 new ChecklistItem("email", 10, hasEmail),
                 new ChecklistItem("email_verified", 20, user.isEmailVerified()),
@@ -67,7 +67,9 @@ public class CustomerDashboardService {
                 new ChecklistItem("address_verified", 20, hasVerifiedAddress),
                 new ChecklistItem("nid_verified", 20, user.isNidVerified())
         );
+    }
 
+    private static ProfileSummary buildProfileSummary(User user) {
         return new ProfileSummary(
                 user.getId(),
                 user.getFullName(),
@@ -75,10 +77,11 @@ public class CustomerDashboardService {
                 user.getEmail(),
                 user.getPhone(),
                 user.getAddress(),
+                user.getProfileImageUrl(),
                 user.getRole(),
                 user.isProfileCompleted(),
                 user.getProfileCompletionPercentage(),
-                checklist
+                buildChecklist(user)
         );
     }
 }

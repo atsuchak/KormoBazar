@@ -49,6 +49,9 @@ public class User {
     @Column(name = "address")
     private String address;
 
+    @Column(name = "profile_image_url")
+    private String profileImageUrl;
+
     @Column(name = "is_otp_verified", nullable = false)
     private boolean otpVerified;
 
