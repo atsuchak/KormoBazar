@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Hind_Siliguri, Plus_Jakarta_Sans } from "next/font/google";
+import { Noto_Sans_Bengali, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const hindSiliguri = Hind_Siliguri({
+const banglaFallbackFont = Noto_Sans_Bengali({
   variable: "--font-bangla",
   subsets: ["bengali", "latin"],
   weight: ["400", "500", "600", "700"],
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="bn"
-      className={`${hindSiliguri.variable} ${plusJakartaSans.variable} h-full antialiased`}
+      className={`${banglaFallbackFont.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-white text-slate-900">
         {children}

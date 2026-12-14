@@ -49,8 +49,17 @@ public class User {
     @Column(name = "address")
     private String address;
 
+    @Column(name = "profile_image_url")
+    private String profileImageUrl;
+
     @Column(name = "is_otp_verified", nullable = false)
     private boolean otpVerified;
+
+    @Column(name = "is_email_verified", nullable = false)
+    private boolean emailVerified;
+
+    @Column(name = "is_address_verified", nullable = false)
+    private boolean addressVerified;
 
     @Column(name = "is_nid_verified", nullable = false)
     private boolean nidVerified;
@@ -76,7 +85,30 @@ public class User {
         this.updatedAt = OffsetDateTime.now();
     }
 
+    public int getProfileCompletionPercentage() {
+        int score = 0;
+        if (fullName != null && !fullName.isBlank()) {
+            score += 15;
+        }
+        if (email != null && !email.isBlank()) {
+            score += 10;
+        }
+        if (emailVerified) {
+            score += 20;
+        }
+        if (phone != null && !phone.isBlank()) {
+            score += 15;
+        }
+        if (address != null && !address.isBlank() && addressVerified) {
+            score += 20;
+        }
+        if (nidVerified) {
+            score += 20;
+        }
+        return score;
+    }
+
     public boolean isProfileCompleted() {
-        return phone != null && !phone.isBlank() && address != null && !address.isBlank();
+        return getProfileCompletionPercentage() == 100;
     }
 }

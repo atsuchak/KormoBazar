@@ -11,6 +11,7 @@ public record AuthResponse(
         String email,
         UserRole role,
         boolean profileCompleted,
+        int profileCompletionPercentage,
         String message
 ) {
     public static AuthResponse from(User user, String message) {
@@ -21,6 +22,7 @@ public record AuthResponse(
                 user.getEmail(),
                 user.getRole(),
                 user.isProfileCompleted(),
+                user.getProfileCompletionPercentage(),
                 message
         );
     }
