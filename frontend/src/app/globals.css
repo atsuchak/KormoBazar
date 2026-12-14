@@ -5,6 +5,7 @@
   --foreground: #0f172a;
   --primary: #16a34a;
   --primary-soft: #f0fdf4;
+  --font-bangla-stack: var(--font-bangla), "Kalpurush", "SolaimanLipi", sans-serif;
 }
 
 @theme inline {
@@ -21,11 +22,11 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-bangla), sans-serif;
+  font-family: var(--font-bangla-stack);
 }
 
 .font-bangla-mode {
-  font-family: var(--font-bangla), sans-serif;
+  font-family: var(--font-bangla-stack);
 }
 
 .font-english-mode {

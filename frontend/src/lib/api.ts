@@ -21,11 +21,96 @@ export interface AuthResponse {
   email: string;
   role: UserRole;
   profileCompleted: boolean;
+  profileCompletionPercentage: number;
   message: string;
+}
+
+export interface ProfileChecklistItem {
+  key:
+    | "full_name"
+    | "email"
+    | "email_verified"
+    | "phone"
+    | "address_verified"
+    | "nid_verified";
+  weight: number;
+  completed: boolean;
+}
+
+export interface CustomerDashboardData {
+  profile: {
+    id: number;
+    fullName: string;
+    username: string;
+    email: string;
+    phone: string | null;
+    address: string | null;
+    role: UserRole;
+    profileCompleted: boolean;
+    completionPercentage: number;
+    checklist: ProfileChecklistItem[];
+  };
+  stats: {
+    activeBookingsCount: number;
+    completedJobsCount: number;
+    totalPostsCount: number;
+    escrowHeldAmount: number;
+    unreadNotificationsCount: number;
+    availableWorkersCount: number;
+    availableMachinesCount: number;
+    availableServicesCount: number;
+  };
+  recentBookings: Array<{
+    id: number;
+    bookingType: "LABOR" | "MACHINERY" | "SERVICE";
+    jobAddress: string;
+    notes: string | null;
+    totalAmount: number;
+    status: string;
+    startAt: string | null;
+    endAt: string | null;
+    createdAt: string | null;
+  }>;
+  marketplacePreview: {
+    workers: Array<{
+      workerId: number;
+      fullName: string;
+      address: string | null;
+      skills: string;
+      expectedDailyWage: number;
+      experienceYears: number;
+      serviceRadiusKm: number;
+      availabilityStatus: string;
+      nidVerified: boolean;
+    }>;
+    machines: Array<{
+      id: number;
+      name: string;
+      categoryName: string;
+      ownerName: string;
+      hourlyRate: number | null;
+      dailyRate: number | null;
+      weeklyRate: number | null;
+      operatorIncluded: boolean;
+      deliveryAvailable: boolean;
+      status: string;
+    }>;
+    services: Array<{
+      id: number;
+      title: string;
+      categoryName: string;
+      providerName: string;
+      basePrice: number;
+      priceUnit: string;
+      availabilityStatus: string;
+    }>;
+  };
 }
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:8080";
+
+const SESSION_STORAGE_KEY = "kormobazar_session";
 
 async function postAuth<TPayload>(path: string, payload: TPayload): Promise<AuthResponse> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -55,4 +140,43 @@ export function signupUser(payload: SignupPayload): Promise<AuthResponse> {
 
 export function loginUser(payload: LoginPayload): Promise<AuthResponse> {
   return postAuth("/api/auth/login", payload);
+}
+
+export async function fetchCustomerDashboard(userId: number): Promise<CustomerDashboardData> {
+  const res = await fetch(`${API_BASE_URL}/api/customer/dashboard?userId=${userId}`, {
+    method: "GET",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+  });
+
+  const data = (await res.json().catch(() => null)) as
+    | (CustomerDashboardData & { message?: string })
+    | null;
+
+  if (!res.ok || !data) {
+    throw new Error(data?.message || "Failed to load dashboard data.");
+  }
+
+  return data;
+}
+
+export function saveUserSession(user: AuthResponse): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
+}
+
+export function getUserSession(): AuthResponse | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function clearUserSession(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(SESSION_STORAGE_KEY);
 }
