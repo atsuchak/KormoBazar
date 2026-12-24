@@ -21,6 +21,14 @@ const bn = {
     help: "সাহায্য",
     browse: "অ্যাকাউন্ট ছাড়া দেখুন",
   },
+  install: {
+    title: "কর্মবাজার অ্যাপ ইনস্টল করুন",
+    subtitle: "পরের বার ফোনের আইকন চেপেই খুলতে পারবেন",
+    install: "ইনস্টল করুন",
+    later: "পরে",
+    ok: "ঠিক আছে",
+    steps: ["ব্রাউজারের Share বাটন চাপুন", "“Add to Home Screen” বেছে নিন", "“Add” চাপুন"],
+  },
   fields: {
     name: "আপনার নাম",
     email: "ইমেইল",
@@ -119,6 +127,14 @@ const en: AuthCopy = {
     dashboard: "Go to dashboard",
     help: "Help",
     browse: "Browse without an account",
+  },
+  install: {
+    title: "Install the KormoBazar app",
+    subtitle: "Next time, open it from the icon on your phone",
+    install: "Install",
+    later: "Later",
+    ok: "OK",
+    steps: ["Tap the Share button of the browser", "Choose “Add to Home Screen”", "Tap “Add”"],
   },
   fields: {
     name: "Your name",

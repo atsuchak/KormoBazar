@@ -1,0 +1,4 @@
+# Only what the Dockerfile copies. Keeps .env out of the build.
+*
+!pom.xml
+!src

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Noto_Sans_Bengali, Plus_Jakarta_Sans } from "next/font/google";
+import { Suspense } from "react";
+import { InstallPrompt } from "@/components/InstallPrompt";
 import "./globals.css";
 
 const banglaFallbackFont = Noto_Sans_Bengali({
@@ -14,6 +16,10 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   weight: ["400", "500", "600", "700"],
 });
 
+// The browser can offer the install before React has loaded, so this keeps the offer for InstallPrompt.
+const KEEP_INSTALL_EVENT =
+  'addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.installEvent=e})';
+
 export const metadata: Metadata = {
   title: "কর্মবাজার | KormoBazar — শ্রম, যন্ত্রপাতি ও হোম সার্ভিস মার্কেটপ্লেস",
   description:
@@ -27,7 +33,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${banglaFallbackFont.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-white text-slate-900">
+        <script dangerouslySetInnerHTML={{ __html: KEEP_INSTALL_EVENT }} />
         {children}
+        <Suspense>
+          <InstallPrompt />
+        </Suspense>
       </body>
     </html>
   );
