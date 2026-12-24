@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS email_verification_tokens (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    token_hash VARCHAR(64) PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS nid_verifications (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -201,8 +207,259 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 -- Spatial & Lookup Indexes
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens (user_id);
 CREATE INDEX IF NOT EXISTS idx_users_location ON users USING GIST (location);
 CREATE INDEX IF NOT EXISTS idx_machines_location ON machines USING GIST (location);
 CREATE INDEX IF NOT EXISTS idx_bookings_job_location ON bookings USING GIST (job_location);
 CREATE INDEX IF NOT EXISTS idx_bookings_customer_status ON bookings (customer_id, status);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications (user_id, is_read);
+
+-- 6. Worker presence, live work requests, job posts (same as migrations/007_worker_live_work.sql)
+CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public;
+
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS name_bn VARCHAR(100);
+
+INSERT INTO categories (name, name_bn, domain) VALUES
+    ('Day labourer', 'দিনমজুর', 'LABOR'),
+    ('Mason', 'রাজমিস্ত্রি', 'LABOR'),
+    ('Mason helper', 'জোগালি', 'LABOR'),
+    ('Electrician', 'ইলেকট্রিশিয়ান', 'LABOR'),
+    ('Plumber', 'প্লাম্বার', 'LABOR'),
+    ('Painter', 'রংমিস্ত্রি', 'LABOR'),
+    ('Carpenter', 'কাঠমিস্ত্রি', 'LABOR'),
+    ('Farm worker', 'কৃষিশ্রমিক', 'LABOR')
+ON CONFLICT (name, domain) DO UPDATE SET name_bn = COALESCE(categories.name_bn, EXCLUDED.name_bn);
+
+-- last_seen_at tells whether the app is open. live_location is where the worker went online, not the home address.
+ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS live_location GEOGRAPHY(Point, 4326);
+CREATE INDEX IF NOT EXISTS idx_worker_profiles_live_location ON worker_profiles USING GIST (live_location) WHERE is_online;
+
+CREATE TABLE IF NOT EXISTS work_requests (
+    id BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    category_id BIGINT NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+    note VARCHAR(500),
+    offer_amount NUMERIC(10, 2) NOT NULL CHECK (offer_amount > 0),
+    job_area VARCHAR(120) NOT NULL,
+    job_address TEXT NOT NULL,
+    job_location GEOGRAPHY(Point, 4326) NOT NULL,
+    start_at TIMESTAMPTZ NOT NULL,
+    end_at TIMESTAMPTZ NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'HELD', 'CONFIRMED', 'CANCELLED', 'EXPIRED')),
+    assigned_worker_id BIGINT REFERENCES worker_profiles(user_id) ON DELETE RESTRICT,
+    search_expires_at TIMESTAMPTZ NOT NULL,
+    hold_expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (end_at > start_at)
+);
+CREATE INDEX IF NOT EXISTS idx_work_requests_active ON work_requests (status) WHERE status IN ('OPEN', 'HELD');
+CREATE INDEX IF NOT EXISTS idx_work_requests_worker ON work_requests (assigned_worker_id, start_at);
+
+CREATE TABLE IF NOT EXISTS work_request_history (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL REFERENCES work_requests(id) ON DELETE CASCADE,
+    from_status VARCHAR(20) NOT NULL,
+    to_status VARCHAR(20) NOT NULL,
+    actor_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS work_request_dispatches (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL REFERENCES work_requests(id) ON DELETE CASCADE,
+    worker_id BIGINT NOT NULL REFERENCES worker_profiles(user_id) ON DELETE CASCADE,
+    distance_m NUMERIC(10, 1) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CLOSED')),
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    responded_at TIMESTAMPTZ,
+    UNIQUE (request_id, worker_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_dispatch_one_pending ON work_request_dispatches (worker_id) WHERE status = 'PENDING';
+
+-- The exclusion constraint is what makes double booking impossible.
+CREATE TABLE IF NOT EXISTS worker_reservations (
+    id BIGSERIAL PRIMARY KEY,
+    worker_id BIGINT NOT NULL REFERENCES worker_profiles(user_id) ON DELETE CASCADE,
+    request_id BIGINT NOT NULL REFERENCES work_requests(id) ON DELETE CASCADE,
+    during TSTZRANGE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'HOLD' CHECK (status IN ('HOLD', 'CONFIRMED', 'RELEASED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT no_overlapping_reservations EXCLUDE USING gist (worker_id WITH =, during WITH &&) WHERE (status <> 'RELEASED')
+);
+CREATE INDEX IF NOT EXISTS idx_worker_reservations_request ON worker_reservations (request_id);
+
+CREATE TABLE IF NOT EXISTS job_posts (
+    id BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    category_id BIGINT NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+    title VARCHAR(150) NOT NULL,
+    description TEXT,
+    workers_needed SMALLINT NOT NULL DEFAULT 1 CHECK (workers_needed > 0),
+    wage NUMERIC(10, 2) NOT NULL CHECK (wage > 0),
+    job_area VARCHAR(120) NOT NULL,
+    job_location GEOGRAPHY(Point, 4326) NOT NULL,
+    start_at TIMESTAMPTZ NOT NULL,
+    end_at TIMESTAMPTZ NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'PARTIALLY_FILLED', 'FILLED', 'CANCELLED', 'EXPIRED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (end_at > start_at)
+);
+CREATE INDEX IF NOT EXISTS idx_job_posts_location ON job_posts USING GIST (job_location);
+CREATE INDEX IF NOT EXISTS idx_job_posts_open ON job_posts (start_at) WHERE status IN ('OPEN', 'PARTIALLY_FILLED');
+
+CREATE TABLE IF NOT EXISTS job_applications (
+    id BIGSERIAL PRIMARY KEY,
+    job_post_id BIGINT NOT NULL REFERENCES job_posts(id) ON DELETE CASCADE,
+    worker_id BIGINT NOT NULL REFERENCES worker_profiles(user_id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (job_post_id, worker_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_applications_worker ON job_applications (worker_id, created_at DESC);
+
+-- 7. Chat (same as migrations/009_chat_messages.sql)
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL REFERENCES work_requests(id) ON DELETE CASCADE,
+    sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body VARCHAR(1000) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_request ON chat_messages (request_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_sender ON chat_messages (sender_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_work_requests_customer ON work_requests (customer_id);
+
+-- 8. Bookings, job posts and notifications (same as migrations/010_bookings_jobs_notifications.sql)
+-- kind LIVE rings nearby workers, DIRECT asks one chosen worker, JOB comes from an accepted application.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS kind VARCHAR(10) NOT NULL DEFAULT 'LIVE';
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS job_post_id BIGINT REFERENCES job_posts(id) ON DELETE RESTRICT;
+ALTER TABLE work_requests DROP CONSTRAINT IF EXISTS work_requests_kind_check;
+ALTER TABLE work_requests ADD CONSTRAINT work_requests_kind_check CHECK (kind IN ('LIVE', 'DIRECT', 'JOB'));
+ALTER TABLE work_requests DROP CONSTRAINT IF EXISTS work_requests_status_check;
+ALTER TABLE work_requests ADD CONSTRAINT work_requests_status_check CHECK (status IN
+    ('OPEN', 'REQUESTED', 'HELD', 'AWAITING_PAYMENT', 'CONFIRMED', 'COMPLETED', 'DECLINED', 'CANCELLED', 'EXPIRED'));
+
+-- One live search per customer, and one unanswered booking per customer and worker.
+DROP INDEX IF EXISTS uq_work_requests_one_active;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_work_requests_one_live ON work_requests (customer_id)
+    WHERE kind = 'LIVE' AND status IN ('OPEN', 'HELD');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_work_requests_one_asked ON work_requests (customer_id, assigned_worker_id)
+    WHERE kind = 'DIRECT' AND status = 'REQUESTED';
+CREATE INDEX IF NOT EXISTS idx_work_requests_waiting ON work_requests (status) WHERE status IN ('REQUESTED', 'AWAITING_PAYMENT');
+CREATE INDEX IF NOT EXISTS idx_work_requests_job ON work_requests (job_post_id) WHERE job_post_id IS NOT NULL;
+
+ALTER TABLE job_posts ADD COLUMN IF NOT EXISTS job_address TEXT;
+CREATE INDEX IF NOT EXISTS idx_job_posts_customer ON job_posts (customer_id, id DESC);
+
+-- The app writes the text in the user's language from type and title. link_id is a booking or a job post.
+ALTER TABLE notifications ALTER COLUMN body DROP NOT NULL;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS link_id BIGINT;
+CREATE INDEX IF NOT EXISTS idx_notifications_user_latest ON notifications (user_id, id DESC);
+
+-- Bookings at the worker's own price, and SSLCommerz payments for advance bookings.
+-- Runs on every start, so each statement must be safe to repeat.
+
+-- True when the customer took the listed price, so the worker was never asked.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS auto_accepted BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- NEEDS_REVIEW: the money arrived, but it could not confirm the booking. Someone has to refund or rebook.
+CREATE TABLE IF NOT EXISTS advance_payments (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL REFERENCES work_requests(id) ON DELETE RESTRICT,
+    payer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    tran_id VARCHAR(30) NOT NULL UNIQUE,
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+    currency CHAR(3) NOT NULL DEFAULT 'BDT',
+    status VARCHAR(20) NOT NULL DEFAULT 'INITIATED' CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED')),
+    val_id VARCHAR(100) UNIQUE,
+    bank_tran_id VARCHAR(100),
+    method VARCHAR(100),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    paid_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_advance_payments_request ON advance_payments (request_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_advance_payments_one_paid ON advance_payments (request_id) WHERE status = 'PAID';
+
+-- 9. Completed work and reviews (same as migrations/012_completion_reviews.sql)
+-- Set when the worker says the work is done. The booking stays CONFIRMED until the customer agrees.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS completion_submitted_at TIMESTAMPTZ;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+
+-- A review belongs to a booking of the old tables or to a work request, and each side reviews once.
+ALTER TABLE reviews ALTER COLUMN booking_id DROP NOT NULL;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS request_id BIGINT REFERENCES work_requests(id) ON DELETE CASCADE;
+ALTER TABLE reviews DROP CONSTRAINT IF EXISTS reviews_one_source;
+ALTER TABLE reviews ADD CONSTRAINT reviews_one_source CHECK (num_nonnulls(booking_id, request_id) = 1);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reviews_request_reviewer ON reviews (request_id, reviewer_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_reviewee ON reviews (reviewee_id);
+
+-- 10. Web push (same as migrations/013_push_subscriptions.sql)
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh VARCHAR(100) NOT NULL,
+    auth VARCHAR(30) NOT NULL,
+    lang VARCHAR(2) NOT NULL CHECK (lang IN ('bn', 'en')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions (user_id);
+
+-- 11. Completion from both sides (same as migrations/014_mutual_completion.sql)
+-- Either side can say that the work is done. The other side then has to agree.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS completion_submitted_by BIGINT REFERENCES users(id);
+-- Until now only the worker could say it.
+UPDATE work_requests SET completion_submitted_by = assigned_worker_id
+WHERE completion_submitted_at IS NOT NULL AND completion_submitted_by IS NULL;
+
+-- 12. Password reset (same as migrations/015_password_reset.sql)
+-- One open link per user. Only the hash is stored, so a leaked database opens no account.
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
+-- 13. Cancelled work, replacement search and payouts (same as migrations/016_cancel_replace_payout.sql)
+-- Set when the worker of a live request cancelled and the search started again. Each request is replaced once.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS replaces_id BIGINT REFERENCES work_requests(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_work_requests_replaces ON work_requests (replaces_id) WHERE replaces_id IS NOT NULL;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bkash_number VARCHAR(11);
+
+-- REFUNDED: a correct payment that came too late or twice, so all of it goes back.
+ALTER TABLE advance_payments DROP CONSTRAINT IF EXISTS advance_payments_status_check;
+ALTER TABLE advance_payments ADD CONSTRAINT advance_payments_status_check
+    CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED', 'REFUNDED'));
+
+-- Who gets how much of an advance. What is left of the payment stays with KormoBazar.
+-- sent_at stays null until the user has saved a bKash number.
+CREATE TABLE IF NOT EXISTS payouts (
+    id BIGSERIAL PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES advance_payments(id) ON DELETE RESTRICT,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+    bkash_number VARCHAR(11),
+    sent_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (payment_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payouts_waiting ON payouts (user_id) WHERE sent_at IS NULL;
+
+-- 14. Work time and final bill (same as migrations/017_work_time_and_bill.sql)
+-- When the worker started at the place of work. Null when nobody pressed the button, then there is no extra time.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS work_started_at TIMESTAMPTZ;
+-- Worked out when one side says that the work is done, and removed again when the other side disagrees.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS extra_minutes INTEGER;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS extra_amount NUMERIC(14, 2);
+
+-- 15. Reason of a cancellation (same as migrations/018_cancel_reason.sql)
+-- Why a request was cancelled. The note is only filled for the reason OTHER.
+ALTER TABLE work_request_history ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR(30);
+ALTER TABLE work_request_history ADD COLUMN IF NOT EXISTS cancel_note VARCHAR(300);
+-- Matching counts the cancellations of every worker nearby.
+CREATE INDEX IF NOT EXISTS idx_work_request_history_request ON work_request_history (request_id);

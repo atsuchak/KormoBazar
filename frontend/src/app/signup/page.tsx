@@ -1,220 +1,159 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { PasswordInput } from "@/components/auth/PasswordInput";
-import { SuccessModal } from "@/components/auth/SuccessModal";
-import { signupUser, type AuthResponse, type UserRole } from "@/lib/api";
+import { Field, FormError } from "@/components/auth/Field";
+import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { authContent, type AuthCopy } from "@/data/authContent";
+import {
+  ApiError,
+  homePath,
+  isValidEmail,
+  loginUser,
+  saveUserSession,
+  signupUser,
+  type SignupPayload,
+} from "@/lib/api";
+import { useLanguage } from "@/lib/language";
 
-const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
-  { value: "CUSTOMER", label: "Customer (Hire workers or services)" },
-  { value: "WORKER", label: "Worker (Find daily labor jobs)" },
-  { value: "MACHINE_OWNER", label: "Machine Owner (Rent out equipment)" },
-  { value: "SERVICE_PROVIDER", label: "Service Provider (Offer home services)" },
-];
-
-const INPUT_CLASS =
-  "w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10";
+type ErrorKey = keyof AuthCopy["errors"];
 
 export default function SignupPage() {
-  const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
+  const router = useRouter();
+  const [lang] = useLanguage();
+  const { fields, signUp, errors } = authContent[lang];
+  const [role, setRole] = useState<SignupPayload["role"]>("CUSTOMER");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<UserRole>("CUSTOMER");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [createdAccount, setCreatedAccount] = useState<AuthResponse | null>(null);
+  const [invalid, setInvalid] = useState<{ name?: ErrorKey; email?: ErrorKey; password?: ErrorKey }>({});
+  const [formError, setFormError] = useState<ErrorKey | null>(null);
+
+  const roles = [
+    { value: "CUSTOMER", title: signUp.customer, note: signUp.customerNote },
+    { value: "WORKER", title: signUp.worker, note: signUp.workerNote },
+  ] as const;
+
+  // Next.js keeps this page mounted after leaving it, so it must not come back busy or with the old password.
+  useEffect(
+    () => () => {
+      setLoading(false);
+      setPassword("");
+    },
+    []
+  );
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+    const found: typeof invalid = {};
+    if (!name.trim()) found.name = "name";
+    if (!isValidEmail(email)) found.email = "email";
+    if (!password.trim() || password.length < 6) found.password = "passwordShort";
+    setInvalid(found);
+    setFormError(null);
+    const firstInvalid = Object.keys(found)[0];
+    if (firstInvalid) {
+      document.getElementById(`signup-${firstInvalid}`)?.focus();
       return;
     }
 
     setLoading(true);
+    const credentials = { email: email.trim(), password };
     try {
-      const response = await signupUser({
-        fullName: fullName.trim(),
-        username: username.trim(),
-        email: email.trim(),
-        password,
-        confirmPassword,
-        role,
-      });
-      setCreatedAccount(response);
-      setFullName("");
-      setUsername("");
-      setEmail("");
-      setRole("CUSTOMER");
-      setPassword("");
-      setConfirmPassword("");
+      await signupUser({ ...credentials, fullName: name.trim(), role });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to create account.");
-    } finally {
+      if (err instanceof ApiError && (err.status === 409 || err.fieldErrors.email)) {
+        setInvalid({ email: err.status === 409 ? "emailTaken" : "email" });
+        document.getElementById("signup-email")?.focus();
+      } else {
+        setFormError("server");
+      }
       setLoading(false);
+      return;
+    }
+
+    try {
+      const user = await loginUser(credentials);
+      saveUserSession(user);
+      router.push(homePath(user.role));
+    } catch {
+      // The account exists now, so the person can still sign in by hand.
+      router.push("/login");
     }
   }
 
   return (
-    <AuthShell
-      title="Create your account"
-      subtitle="Join KormoBazar directly with zero middlemen."
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="signup-name"
-              className="mb-1.5 block text-[13px] font-medium text-slate-700"
-            >
-              Name
-            </label>
-            <input
-              id="signup-name"
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Full name"
-              autoComplete="name"
-              maxLength={120}
-              required
-              className={INPUT_CLASS}
-            />
+    <AuthShell title={signUp.title}>
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        <fieldset>
+          <legend className="mb-2 text-base font-medium">{signUp.roleLegend}</legend>
+          <div className="divide-y divide-ink/10 overflow-hidden rounded-xl border border-ink/20 bg-white">
+            {roles.map((option) => (
+              <label
+                key={option.value}
+                className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors has-checked:bg-emerald-100/70 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-emerald-700"
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  value={option.value}
+                  checked={role === option.value}
+                  onChange={() => setRole(option.value)}
+                  className="h-5 w-5 shrink-0 accent-emerald-700 outline-none"
+                />
+                <span>
+                  <span className="block text-base font-medium">{option.title}</span>
+                  <span className="block text-sm text-ink-soft">{option.note}</span>
+                </span>
+              </label>
+            ))}
           </div>
-
-          <div>
-            <label
-              htmlFor="signup-username"
-              className="mb-1.5 block text-[13px] font-medium text-slate-700"
-            >
-              Username
-            </label>
-            <input
-              id="signup-username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="rahim_mia"
-              autoComplete="username"
-              minLength={3}
-              maxLength={50}
-              pattern="^[a-zA-Z0-9._-]+$"
-              title="Letters, numbers, '.', '_', and '-' only"
-              required
-              className={INPUT_CLASS}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label
-            htmlFor="signup-email"
-            className="mb-1.5 block text-[13px] font-medium text-slate-700"
-          >
-            Email
-          </label>
-          <input
-            id="signup-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            autoComplete="email"
-            maxLength={150}
-            required
-            className={INPUT_CLASS}
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="signup-role"
-            className="mb-1.5 block text-[13px] font-medium text-slate-700"
-          >
-            Role
-          </label>
-          <div className="relative">
-            <select
-              id="signup-role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className={`${INPUT_CLASS} appearance-none pr-10`}
-            >
-              {ROLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <svg
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-        </div>
-
-        <PasswordInput
+        </fieldset>
+        <Field
+          id="signup-name"
+          label={fields.name}
+          value={name}
+          onChange={setName}
+          error={invalid.name && errors[invalid.name]}
+          autoComplete="name"
+          maxLength={120}
+        />
+        <Field
+          id="signup-email"
+          label={fields.email}
+          type="email"
+          value={email}
+          onChange={setEmail}
+          error={invalid.email && errors[invalid.email]}
+          autoComplete="email"
+          maxLength={150}
+        />
+        <Field
           id="signup-password"
-          label="Set password"
+          label={fields.password}
+          type="password"
           value={password}
           onChange={setPassword}
+          hint={fields.passwordHint}
+          error={invalid.password && errors[invalid.password]}
           autoComplete="new-password"
-          minLength={6}
+          maxLength={100}
         />
-
-        <PasswordInput
-          id="signup-confirm-password"
-          label="Confirm password"
-          value={confirmPassword}
-          onChange={setConfirmPassword}
-          autoComplete="new-password"
-          minLength={6}
-        />
-
-        {error && (
-          <p
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-          >
-            {error}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {loading ? "Creating account..." : "Create Account"}
+        <FormError message={formError && errors[formError]} />
+        <button type="submit" disabled={loading} className={PRIMARY_BUTTON}>
+          {loading ? signUp.submitting : signUp.submit}
         </button>
       </form>
 
-      <div className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-600">
-        Already have an account?{" "}
-        <Link
-          href="/login"
-          className="font-semibold text-emerald-700 hover:underline"
-        >
-          Log in
+      <p className="mt-8 border-t border-ink/10 pt-6 text-ink-soft">
+        {signUp.hasAccount}{" "}
+        <Link href="/login" className={TEXT_LINK}>
+          {signUp.signInLink}
         </Link>
-      </div>
-
-      <SuccessModal
-        account={createdAccount}
-        onClose={() => setCreatedAccount(null)}
-      />
+      </p>
     </AuthShell>
   );
 }

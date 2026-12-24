@@ -8,7 +8,8 @@ public enum UserRole {
     SERVICE_PROVIDER,
     ADMIN;
 
+    /** Worker covers home services too. Machine owner is granted later through an application. */
     public boolean isSelfAssignable() {
-        return this != ADMIN;
+        return this == CUSTOMER || this == WORKER;
     }
 }

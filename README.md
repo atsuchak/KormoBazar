@@ -12,7 +12,7 @@ The platform connects customers with workers and service providers without middl
 - Create worker profiles with skills, expected wages, and location.
 - Search for workers by category and location.
 - Hire multiple workers at once.
-- OTP and NID-based profile verification.
+- Email and NID-based profile verification.
 
 ### Machinery Rental
 
@@ -60,6 +60,26 @@ KormoBazar follows a three-tier architecture:
 2. **Application Layer:** Spring Boot REST API and business logic.
 3. **Data Layer:** PostgreSQL database with PostGIS for location-based queries.
 
+## Authentication
+
+- Copy `.env.example` to `backend/.env` and set `JWT_SECRET` (at least 32 random characters).
+- `POST /api/auth/login` returns a 15-minute JWT access token and sets a 30-day HttpOnly refresh cookie.
+- `POST /api/auth/refresh` returns a new access token. `POST /api/auth/logout` revokes the refresh token.
+- Profile and dashboard endpoints require `Authorization: Bearer <token>`. The user id comes from the token.
+- The browser calls `/api/*` on the Next.js origin, which proxies to `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`).
+
+## Notifications While the App Is Closed (Web Push)
+
+1. Run `node backend/scripts/vapid-keys.mjs` once and restart the backend. Without keys, web push stays off.
+2. Each user turns it on in the app, under More or Settings. On an iPhone (iOS 16.4 or later) the site first has to be added to the home screen.
+3. Browsers allow it only on `localhost` or over HTTPS, so `http://<computer-ipv4>:3000` cannot get push messages.
+
+## Testing on a Phone
+
+1. Connect the phone and computer to the same Wi-Fi, and set `AUTH_COOKIE_SECURE=false` in `backend/.env`.
+2. Run `.\mvnw.cmd spring-boot:run` in `backend/` and `npm run dev` in `frontend/`.
+3. Open `http://<computer-ipv4>:3000` on the phone.
+
 ## Team Members
 
 | Name | Responsibility |
@@ -88,21 +108,21 @@ Currently under development.
 
 ### 1. Environment Variables
 
-Copy `.env.example` to `.env` in the root folder and update the values for your local machine:
+Copy `.env.example` to `backend/.env` and update the values for your local machine. Do not also create a root `.env`, it overrides `backend/.env`.
 
 ```bash
-cp .env.example .env
+cp .env.example backend/.env
 ```
 
 On Windows PowerShell:
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item .env.example backend/.env
 ```
 
 ### 2. Run the Backend (Spring Boot)
 
-Make sure `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` are set in your environment (or exported from `.env`), then run:
+Make sure `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` are set in your environment (or in `backend/.env`), then run:
 
 **Windows (PowerShell):**
 

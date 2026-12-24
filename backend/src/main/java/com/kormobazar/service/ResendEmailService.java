@@ -1,25 +1,39 @@
 package com.kormobazar.service;
 
+import com.kormobazar.dto.Bill;
 import com.kormobazar.exception.ApiException;
+import com.kormobazar.repository.WorkRequestRepository.Receipt;
+import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.HtmlUtils;
 
-/** Sends transactional verification links via the Resend HTTP API. */
+/** Sends transactional emails via the Resend HTTP API. */
 @Service
 public class ResendEmailService {
 
     private static final String DEFAULT_FROM_EMAIL = "KormoBazar <onboarding@resend.dev>";
     private static final String DEFAULT_FRONTEND_URL = "http://localhost:3000";
+
+    private static final Locale BANGLA = Locale.forLanguageTag("bn-BD");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMMM yyyy, h:mm a").localizedBy(BANGLA);
 
     private final RestClient restClient;
     private final String apiKey;
@@ -42,12 +56,7 @@ public class ResendEmailService {
     }
 
     public void sendEmailVerificationLink(String recipientEmail, String fullName, String token) {
-        if (apiKey.isBlank()) {
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Email service is not configured. Please add RESEND_API_KEY in backend/.env."
-            );
-        }
+        requireConfigured();
 
         String verifyUrl = frontendUrl + "/verify-email?token="
                 + URLEncoder.encode(token, StandardCharsets.UTF_8);
@@ -84,10 +93,117 @@ public class ResendEmailService {
                 + verifyUrl
                 + "\n\nAfter verification, you can go back to your KormoBazar site.\n";
 
+        send(recipientEmail, "Verify your email for KormoBazar", htmlBody, textBody);
+    }
+
+    /** In the background, so the answer time does not reveal whether the account exists. */
+    @Async
+    public void sendPasswordReset(String recipientEmail, String fullName, String token, long validMinutes) {
+        sendPage(recipientEmail, "নতুন পাসওয়ার্ড দিন", fullName,
+                "নিচের বোতামে চাপ দিয়ে নতুন পাসওয়ার্ড দিন। লিংকটি %s মিনিট কাজ করবে। আপনি না চেয়ে থাকলে এই ইমেইল বাদ দিন, পাসওয়ার্ড বদলাবে না।"
+                        .formatted(number(validMinutes)),
+                Map.of(), "নতুন পাসওয়ার্ড দিন",
+                "/forgot-password?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8));
+    }
+
+    /** After the advance of a booking for a later day is paid. */
+    public void sendAdvanceBooked(Receipt receipt, boolean toCustomer) {
+        Map<String, String> rows = new LinkedHashMap<>();
+        rows.put("কাজ", receipt.category());
+        rows.put(toCustomer ? "কর্মী" : "কাস্টমার", toCustomer ? receipt.workerName() : receipt.customerName());
+        rows.put("সময়", time(receipt.startAt()) + " থেকে " + time(receipt.endAt()));
+        rows.put("এলাকা", receipt.area());
+        rows.put("কাজের দাম", money(receipt.price()));
+        rows.put("অগ্রিম দেওয়া হয়েছে", money(receipt.advancePaid()));
+        sendPage(
+                toCustomer ? receipt.customerEmail() : receipt.workerEmail(), "অগ্রিম বুকিং পাকা হয়েছে",
+                toCustomer ? receipt.customerName() : receipt.workerName(), "বুকিংয়ের টাকা পাওয়া গেছে, কাজ পাকা।",
+                rows, "বুকিং দেখুন", (toCustomer ? "/requests/" : "/worker/bookings/") + receipt.requestId());
+    }
+
+    /** To the customer once both sides agree that the work is done. */
+    public void sendInvoice(Receipt receipt) {
+        sendPage(
+                receipt.customerEmail(), "ইনভয়েস KB-" + receipt.requestId(), receipt.customerName(),
+                "আপনার কাজ শেষ হয়েছে। হিসাব নিচে দেওয়া হলো।",
+                invoiceRows(receipt), "কাজটি দেখুন", "/requests/" + receipt.requestId());
+    }
+
+    static Map<String, String> invoiceRows(Receipt receipt) {
+        Map<String, String> rows = new LinkedHashMap<>();
+        rows.put("ইনভয়েস নম্বর", "KB-" + receipt.requestId());
+        rows.put("কাজ", receipt.category());
+        rows.put("কর্মী", receipt.workerName());
+        rows.put("এলাকা", receipt.area());
+        rows.put("কাজ শুরু", time(receipt.startedAt() != null ? receipt.startedAt() : receipt.startAt()));
+        rows.put("কাজ শেষ", time(receipt.completedAt()));
+        Bill bill = receipt.bill();
+        rows.put("কাজের দাম", money(bill.price()));
+        if (bill.extraMinutes() > 0) {
+            rows.put("বাড়তি " + number(bill.extraMinutes()) + " মিনিট", money(bill.extraAmount()));
+        }
+        if (receipt.advancePaid() != null) {
+            rows.put("অ্যাপে দেওয়া অগ্রিম", money(receipt.advancePaid()));
+            rows.put("অগ্রিম থেকে দামে বাদ", money(bill.advanceCredit()));
+        }
+        rows.put("কর্মীকে দিতে হবে", money(bill.due()));
+        return rows;
+    }
+
+    /** A new format each time, since it is not safe to share between threads. */
+    private static String number(Number value) {
+        return new DecimalFormat("#,##0.##", new DecimalFormatSymbols(BANGLA)).format(value);
+    }
+
+    private static String money(BigDecimal amount) {
+        return "৳" + number(amount);
+    }
+
+    private static String time(OffsetDateTime time) {
+        return TIME.format(time.atZoneSameInstant(ZoneId.of("Asia/Dhaka")));
+    }
+
+    private void sendPage(
+            String recipientEmail, String subject, String fullName, String intro,
+            Map<String, String> rows, String button, String path
+    ) {
+        requireConfigured();
+        String url = frontendUrl + path;
+        StringBuilder htmlRows = new StringBuilder();
+        StringBuilder textRows = new StringBuilder();
+        rows.forEach((label, value) -> {
+            htmlRows.append("""
+                    <tr><td style="padding: 8px 16px 8px 0; color: #4b5e52;">%s</td><td style="padding: 8px 0; font-weight: 600;">%s</td></tr>
+                    """.formatted(label, HtmlUtils.htmlEscape(value)));
+            textRows.append(label).append(": ").append(value).append('\n');
+        });
+        String htmlBody = """
+                <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; color: #15261c;">
+                  <p style="margin: 0 0 24px; font-size: 18px; font-weight: 700; color: #047857;">KormoBazar</p>
+                  <h2 style="margin: 0 0 16px; font-size: 22px;">%s</h2>
+                  <p style="margin: 0 0 8px; font-size: 16px;">%s,</p>
+                  <p style="margin: 0 0 16px; font-size: 16px; line-height: 1.6;">%s</p>
+                  <table style="margin: 0 0 24px; font-size: 16px; border-collapse: collapse;">%s</table>
+                  <a href="%s" style="display: inline-block; background: #047857; color: #ffffff; text-decoration: none; font-size: 16px; padding: 12px 24px; border-radius: 12px;">%s</a>
+                </div>
+                """.formatted(subject, HtmlUtils.htmlEscape(fullName), intro, htmlRows, HtmlUtils.htmlEscape(url), button);
+        send(recipientEmail, subject, htmlBody, "%s,\n\n%s\n\n%s\n%s\n".formatted(fullName, intro, textRows, url));
+    }
+
+    private void requireConfigured() {
+        if (apiKey.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Email service is not configured. Please add RESEND_API_KEY in backend/.env."
+            );
+        }
+    }
+
+    private void send(String recipientEmail, String subject, String htmlBody, String textBody) {
         Map<String, Object> payload = Map.of(
                 "from", fromEmail,
                 "to", List.of(recipientEmail),
-                "subject", "Verify your email for KormoBazar",
+                "subject", subject,
                 "html", htmlBody,
                 "text", textBody
         );
@@ -103,7 +219,7 @@ public class ResendEmailService {
         } catch (RestClientResponseException ex) {
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
-                    "Could not send verification email via Resend (" + ex.getStatusCode().value() + "). Check your Resend sender/API key."
+                    "Could not send email via Resend (" + ex.getStatusCode().value() + "). Check your Resend sender/API key."
             );
         } catch (RestClientException ex) {
             throw new ApiException(
