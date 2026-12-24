@@ -39,7 +39,7 @@ class ProfileServiceTest {
         userRepository = mock(UserRepository.class);
         profileRepository = mock(ProfileRepository.class);
         resendEmailService = mock(ResendEmailService.class);
-        profileService = new ProfileService(userRepository, profileRepository, resendEmailService);
+        profileService = new ProfileService(userRepository, profileRepository, resendEmailService, mock(PayoutService.class));
     }
 
     @Test
@@ -71,7 +71,7 @@ class ProfileServiceTest {
 
         ApiException ex = assertThrows(
                 ApiException.class,
-                () -> profileService.updateProfile(1L, new UpdateProfileRequest("Rahim", "01711-000000"))
+                () -> profileService.updateProfile(1L, new UpdateProfileRequest("Rahim", "01711-000000", null))
         );
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());

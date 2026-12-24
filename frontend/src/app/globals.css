@@ -11,6 +11,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-canvas: #eef7f0;
+  --color-ink: #15261c;
+  --color-ink-soft: #4b5e52;
   --font-bangla: var(--font-bangla);
   --font-english: var(--font-english);
 }
@@ -33,28 +36,211 @@ body {
   font-family: var(--font-english), sans-serif;
 }
 
-@keyframes slideInFromLeft {
+/* Market stall on the home and account screens. Four 3.5s scenes share one 14s cycle, --d is when a scene starts. */
+.stall-scene,
+.stall-scene * {
+  animation-duration: 14s;
+  animation-delay: var(--d);
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stall-scene {
+  animation-name: stallScene;
+}
+
+.stall-scene .stall-brick {
+  animation-name: stallBrick;
+  animation-delay: calc(var(--d) + var(--i) * 0.17s);
+}
+
+.stall-scene .stall-trowel {
+  animation-name: stallTrowel;
+  animation-duration: 0.9s;
+  animation-direction: alternate;
+  animation-timing-function: ease-in-out;
+}
+
+.stall-scene .stall-light {
+  animation-name: stallLight;
+  animation-timing-function: linear;
+}
+
+.stall-scene .stall-water {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation-name: stallWater;
+  animation-timing-function: linear;
+}
+
+.stall-scene .stall-drop {
+  animation-name: stallDrop;
+  animation-duration: 0.7s;
+  animation-timing-function: ease-in;
+}
+
+.stall-scene .stall-roller {
+  animation-name: stallRoller;
+  animation-timing-function: linear;
+}
+
+.stall-scene .stall-paint {
+  transform-box: fill-box;
+  animation-name: stallPaint;
+  animation-delay: calc(var(--d) + var(--i) * 0.98s);
+  animation-timing-function: linear;
+}
+
+.stall-sway {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: stallSway 2.4s ease-in-out infinite alternate;
+}
+
+.stall-paused * {
+  animation-play-state: paused !important;
+}
+
+@keyframes stallScene {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  2%,
+  23.5% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  25%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stallBrick {
+  0% {
+    opacity: 0;
+    transform: translateY(-44px);
+  }
+  3%,
+  25% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  26%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stallTrowel {
   from {
-    transform: translateX(-100%);
+    transform: rotate(-9deg);
   }
   to {
-    transform: translateX(0);
+    transform: rotate(9deg);
   }
 }
 
-@keyframes slideOutToRight {
+@keyframes stallLight {
+  0%,
+  6% {
+    opacity: 0;
+  }
+  6.5% {
+    opacity: 1;
+  }
+  7.5% {
+    opacity: 0.2;
+  }
+  8.5%,
+  25% {
+    opacity: 1;
+  }
+  26%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes stallWater {
+  0%,
+  3% {
+    transform: scaleY(0.1);
+  }
+  22%,
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes stallDrop {
   from {
-    transform: translateX(0);
+    transform: translateY(0);
   }
   to {
-    transform: translateX(100%);
+    transform: translateY(44px);
   }
 }
 
-.animate-slide-in-ltr {
-  animation: slideInFromLeft 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@keyframes stallRoller {
+  0%,
+  2% {
+    transform: translate(0, 0);
+  }
+  8% {
+    transform: translate(0, 92px);
+  }
+  9% {
+    transform: translate(48px, 92px);
+  }
+  15% {
+    transform: translate(48px, 0);
+  }
+  16% {
+    transform: translate(96px, 0);
+  }
+  22%,
+  100% {
+    transform: translate(96px, 92px);
+  }
 }
 
-.animate-slide-out-ltr {
-  animation: slideOutToRight 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@keyframes stallPaint {
+  0%,
+  2% {
+    transform: scaleY(0);
+  }
+  8%,
+  25% {
+    transform: scaleY(1);
+  }
+  26%,
+  100% {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes stallSway {
+  from {
+    transform: skewX(-2deg);
+  }
+  to {
+    transform: skewX(2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stall-scene,
+  .stall-scene *,
+  .stall-sway {
+    animation: none !important;
+  }
+
+  .stall-scene:not(:first-of-type) {
+    opacity: 0;
+  }
 }

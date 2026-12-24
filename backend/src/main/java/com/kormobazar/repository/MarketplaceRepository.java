@@ -1,16 +1,17 @@
 package com.kormobazar.repository;
 
+import com.kormobazar.config.MatchingProperties;
 import com.kormobazar.dto.MarketplaceResponse.EquipmentListing;
 import com.kormobazar.dto.MarketplaceResponse.LaborListing;
 import com.kormobazar.dto.WorkerProfileResponse;
+import com.kormobazar.dto.WorkerProfileResponse.BusyTime;
 import com.kormobazar.dto.WorkerProfileResponse.ReviewItem;
-import com.kormobazar.dto.WorkerProfileResponse.SkillItem;
-import java.sql.Timestamp;
+import com.kormobazar.dto.WorkerResponses.Gig;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -18,81 +19,73 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MarketplaceRepository {
 
-    private final JdbcTemplate jdbcTemplate;
+    /** Country, division, district, post code, and coordinates saved when a place had no name. */
+    private static final Pattern NOT_AN_AREA = Pattern.compile(
+            "^[0-9০-৯.-]+$|(Bangladesh|Division|District|বাংলাদেশ|বিভাগ|জেলা)$");
 
-    public MarketplaceRepository(JdbcTemplate jdbcTemplate) {
+    private final JdbcTemplate jdbcTemplate;
+    private final MatchingProperties matching;
+
+    public MarketplaceRepository(JdbcTemplate jdbcTemplate, MatchingProperties matching) {
         this.jdbcTemplate = jdbcTemplate;
+        this.matching = matching;
     }
 
+    /** Online workers first. The search leaves out the house part of an address, or guests could guess it.
+     *  shortcut: shows up to the limit, add paging when an area has more workers. */
     public List<LaborListing> fetchLaborListings(String searchQuery, int limit) {
         String likePattern = "%" + searchQuery.toLowerCase() + "%";
         String sql = """
                 SELECT * FROM (
-                    SELECT
-                        wp.user_id,
-                        u.full_name,
-                        COALESCE(STRING_AGG(c.name, ', ' ORDER BY c.name), '') AS skills_csv,
-                        wp.bio,
-                        u.address,
-                        wp.expected_daily_wage,
-                        wp.experience_years,
-                        wp.service_radius_km,
-                        wp.availability_status,
-                        u.is_nid_verified,
-                        u.profile_image_url,
-                        wp.updated_at
+                    SELECT u.id, u.full_name, u.address, u.profile_image_url,
+                           wp.expected_daily_wage, wp.experience_years, wp.updated_at,
+                           wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
+                           STRING_AGG(CONCAT_WS(' ', c.name, c.name_bn), ' ') AS skill_text,
+                           (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id) AS average_rating,
+                           (SELECT COUNT(*) FROM reviews r WHERE r.reviewee_id = u.id) AS total_reviews,
+                           %s
                     FROM worker_profiles wp
                     JOIN users u ON u.id = wp.user_id
-                    LEFT JOIN worker_skills ws ON ws.worker_id = wp.user_id
-                    LEFT JOIN categories c ON c.id = ws.category_id
-                    WHERE u.is_active = TRUE
-                    GROUP BY wp.user_id, u.full_name, wp.bio, u.address, wp.expected_daily_wage,
-                             wp.experience_years, wp.service_radius_km, wp.availability_status,
-                             u.is_nid_verified, u.profile_image_url, wp.updated_at
+                    JOIN worker_skills ws ON ws.worker_id = wp.user_id
+                    JOIN categories c ON c.id = ws.category_id
+                    WHERE u.is_active AND u.role = 'WORKER'
+                    GROUP BY u.id, wp.user_id
                 ) t
-                WHERE (? = ''
-                    OR LOWER(t.full_name) LIKE ?
-                    OR LOWER(t.skills_csv) LIKE ?
-                    OR LOWER(COALESCE(t.bio, '')) LIKE ?
-                    OR LOWER(COALESCE(t.address, '')) LIKE ?)
-                ORDER BY (t.availability_status = 'AVAILABLE') DESC, t.updated_at DESC
+                WHERE ? = '' OR LOWER(CONCAT_WS(' ', t.full_name, t.skill_text,
+                                                     REGEXP_REPLACE(t.address, '^[^,]*,?', ''))) LIKE ?
+                ORDER BY t.online DESC NULLS LAST, t.updated_at DESC
                 LIMIT ?
-                """;
+                """.formatted(CustomerDashboardRepository.SKILL_ARRAYS);
 
         return jdbcTemplate.query(
                 sql,
-                (rs, rowNum) -> {
-                    String skillsCsv = rs.getString("skills_csv");
-                    List<String> skills = skillsCsv == null || skillsCsv.isBlank()
-                            ? List.of()
-                            : Arrays.stream(skillsCsv.split(","))
-                                    .map(String::trim)
-                                    .filter(s -> !s.isEmpty())
-                                    .toList();
-                    String primaryOccupation = skills.isEmpty() ? "General Worker" : skills.get(0);
-
-                    return new LaborListing(
-                            rs.getLong("user_id"),
-                            rs.getString("full_name"),
-                            primaryOccupation,
-                            skills,
-                            rs.getString("bio"),
-                            rs.getString("address"),
-                            rs.getBigDecimal("expected_daily_wage"),
-                            rs.getInt("experience_years"),
-                            rs.getBigDecimal("service_radius_km"),
-                            rs.getString("availability_status"),
-                            rs.getBoolean("is_nid_verified"),
-                            rs.getString("profile_image_url")
-                    );
-                },
-                searchQuery,
-                likePattern,
-                likePattern,
-                likePattern,
-                likePattern,
-                limit
+                (rs, rowNum) -> new LaborListing(
+                        rs.getLong("id"),
+                        rs.getString("full_name"),
+                        CustomerDashboardRepository.skills(rs),
+                        area(rs.getString("address")),
+                        rs.getBigDecimal("expected_daily_wage"),
+                        rs.getInt("experience_years"),
+                        rs.getBoolean("online"),
+                        rs.getString("profile_image_url"),
+                        rs.getDouble("average_rating"),
+                        rs.getInt("total_reviews")
+                ),
+                matching.presenceTimeoutSeconds(), searchQuery, likePattern, limit
         );
+    }
+
+    /** "House 12, Road 5, Mirpur, Dhaka, Bangladesh" becomes "Mirpur, Dhaka". */
+    static String area(String address) {
+        if (address == null) {
+            return null;
+        }
+        List<String> parts = Arrays.stream(address.split(","))
+                .map(String::trim)
+                .filter(part -> !part.isEmpty() && !NOT_AN_AREA.matcher(part).find())
+                .toList();
+        // One part alone could be the exact place.
+        return parts.size() < 2 ? null : String.join(", ", parts.subList(parts.size() - 2, parts.size()));
     }
 
     public List<EquipmentListing> fetchEquipmentListings(String searchQuery, int limit) {
@@ -134,7 +127,7 @@ public class MarketplaceRepository {
                         rs.getString("category_name"),
                         rs.getString("description"),
                         rs.getString("owner_name"),
-                        rs.getString("owner_address"),
+                        area(rs.getString("owner_address")),
                         rs.getBigDecimal("hourly_rate"),
                         rs.getBigDecimal("daily_rate"),
                         rs.getBigDecimal("weekly_rate"),
@@ -152,85 +145,73 @@ public class MarketplaceRepository {
         );
     }
 
-    public Optional<WorkerProfileResponse> findWorkerProfile(Long workerId) {
-        String workerSql = """
-                SELECT
-                    wp.user_id,
-                    u.full_name,
-                    u.username,
-                    wp.bio,
-                    u.address,
-                    ST_Y(u.location::geometry) AS lat,
-                    ST_X(u.location::geometry) AS lng,
-                    wp.expected_daily_wage,
-                    wp.experience_years,
-                    wp.service_radius_km,
-                    wp.availability_status,
-                    u.is_nid_verified,
-                    u.is_address_verified,
-                    u.is_otp_verified,
-                    u.profile_image_url,
-                    u.created_at
+    /** Everything except the services. */
+    public Optional<WorkerProfileResponse> findWorkerProfile(Long workerId, List<Gig> gigs) {
+        return jdbcTemplate.query("""
+                SELECT u.id, u.full_name, u.profile_image_url, u.address, u.created_at,
+                       wp.bio, wp.expected_daily_wage, wp.experience_years, wp.service_radius_km,
+                       wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
+                       %s
                 FROM worker_profiles wp
                 JOIN users u ON u.id = wp.user_id
-                WHERE wp.user_id = ? AND u.is_active = TRUE
-                """;
-
-        List<WorkerBaseRow> baseRows = jdbcTemplate.query(
-                workerSql,
-                (rs, rowNum) -> new WorkerBaseRow(
-                        rs.getLong("user_id"),
-                        rs.getString("full_name"),
-                        rs.getString("username"),
-                        rs.getString("bio"),
-                        rs.getString("address"),
-                        rs.getObject("lat", Double.class),
-                        rs.getObject("lng", Double.class),
-                        rs.getBigDecimal("expected_daily_wage"),
-                        rs.getInt("experience_years"),
-                        rs.getBigDecimal("service_radius_km"),
-                        rs.getString("availability_status"),
-                        rs.getBoolean("is_nid_verified"),
-                        rs.getBoolean("is_address_verified"),
-                        rs.getBoolean("is_otp_verified"),
-                        rs.getString("profile_image_url"),
-                        toOffsetDateTime(rs.getTimestamp("created_at"))
-                ),
-                workerId
-        );
-
-        if (baseRows.isEmpty()) {
-            return Optional.empty();
-        }
-        WorkerBaseRow base = baseRows.get(0);
-
-        List<SkillItem> skills = jdbcTemplate.query(
-                """
-                SELECT c.name, c.description
-                FROM worker_skills ws
+                JOIN worker_skills ws ON ws.worker_id = wp.user_id
                 JOIN categories c ON c.id = ws.category_id
-                WHERE ws.worker_id = ?
-                ORDER BY c.name
-                """,
-                (rs, rowNum) -> new SkillItem(
-                        rs.getString("name"),
-                        rs.getString("description")
-                ),
-                workerId
-        );
+                WHERE u.id = ? AND u.is_active AND u.role = 'WORKER'
+                GROUP BY u.id, wp.user_id
+                """.formatted(CustomerDashboardRepository.SKILL_ARRAYS),
+                (rs, rowNum) -> {
+                    List<ReviewItem> reviews = findReviews(workerId);
+                    double average = reviews.stream().mapToInt(ReviewItem::rating).average().orElse(0);
+                    return new WorkerProfileResponse(
+                            rs.getLong("id"),
+                            rs.getString("full_name"),
+                            rs.getString("profile_image_url"),
+                            area(rs.getString("address")),
+                            rs.getString("bio"),
+                            CustomerDashboardRepository.skills(rs),
+                            gigs,
+                            rs.getBigDecimal("expected_daily_wage"),
+                            rs.getInt("experience_years"),
+                            rs.getBigDecimal("service_radius_km"),
+                            rs.getBoolean("online"),
+                            rs.getObject("created_at", OffsetDateTime.class),
+                            countCompletedJobs(workerId),
+                            Math.round(average * 10) / 10.0,
+                            reviews.size(),
+                            reviews
+                    );
+                },
+                matching.presenceTimeoutSeconds(), workerId
+        ).stream().findFirst();
+    }
 
-        Long completedJobs = jdbcTemplate.queryForObject(
+    /** Taken time from now on, earliest first. Unpaid holds count too, since nobody else can book them. */
+    public List<BusyTime> findBusyTimes(Long workerId) {
+        return jdbcTemplate.query("""
+                SELECT LOWER(during) AS start_at, UPPER(during) AS end_at FROM worker_reservations
+                WHERE worker_id = ? AND status <> 'RELEASED' AND UPPER(during) > NOW()
+                ORDER BY 1 LIMIT 200
+                """,
+                (rs, rowNum) -> new BusyTime(WorkerRepository.time(rs, "start_at"), WorkerRepository.time(rs, "end_at")),
+                workerId);
+    }
+
+    private long countCompletedJobs(Long workerId) {
+        return jdbcTemplate.queryForObject(
                 """
-                SELECT COUNT(DISTINCT b.id)
-                FROM booking_items bi
-                JOIN bookings b ON b.id = bi.booking_id
-                WHERE bi.worker_id = ? AND b.status = 'COMPLETED'
+                SELECT (SELECT COUNT(DISTINCT b.id)
+                        FROM booking_items bi
+                        JOIN bookings b ON b.id = bi.booking_id
+                        WHERE bi.worker_id = ? AND b.status = 'COMPLETED')
+                     + (SELECT COUNT(*) FROM work_requests WHERE assigned_worker_id = ? AND status = 'COMPLETED')
                 """,
                 Long.class,
-                workerId
+                workerId, workerId
         );
+    }
 
-        List<ReviewItem> reviews = jdbcTemplate.query(
+    private List<ReviewItem> findReviews(Long workerId) {
+        return jdbcTemplate.query(
                 """
                 SELECT r.id, u.full_name AS reviewer_name, r.rating, r.comment, r.created_at
                 FROM reviews r
@@ -244,63 +225,9 @@ public class MarketplaceRepository {
                         rs.getString("reviewer_name"),
                         rs.getInt("rating"),
                         rs.getString("comment"),
-                        toOffsetDateTime(rs.getTimestamp("created_at"))
+                        rs.getObject("created_at", OffsetDateTime.class)
                 ),
                 workerId
         );
-
-        double averageRating = reviews.isEmpty()
-                ? 0.0
-                : Math.round((reviews.stream().mapToInt(ReviewItem::rating).average().orElse(0.0)) * 10.0) / 10.0;
-
-        String primaryOccupation = skills.isEmpty() ? "General Worker" : skills.get(0).name();
-
-        return Optional.of(new WorkerProfileResponse(
-                base.workerId(),
-                base.fullName(),
-                base.username(),
-                primaryOccupation,
-                skills,
-                base.bio(),
-                base.address(),
-                base.latitude(),
-                base.longitude(),
-                base.expectedDailyWage(),
-                base.experienceYears(),
-                base.serviceRadiusKm(),
-                base.availabilityStatus(),
-                base.nidVerified(),
-                base.addressVerified(),
-                base.phoneVerified(),
-                base.profileImageUrl(),
-                base.memberSince(),
-                completedJobs != null ? completedJobs : 0L,
-                averageRating,
-                reviews.size(),
-                reviews
-        ));
     }
-
-    private static OffsetDateTime toOffsetDateTime(Timestamp ts) {
-        return ts != null ? ts.toInstant().atOffset(ZoneOffset.UTC) : null;
-    }
-
-    private record WorkerBaseRow(
-            Long workerId,
-            String fullName,
-            String username,
-            String bio,
-            String address,
-            Double latitude,
-            Double longitude,
-            java.math.BigDecimal expectedDailyWage,
-            int experienceYears,
-            java.math.BigDecimal serviceRadiusKm,
-            String availabilityStatus,
-            boolean nidVerified,
-            boolean addressVerified,
-            boolean phoneVerified,
-            String profileImageUrl,
-            OffsetDateTime memberSince
-    ) {}
 }

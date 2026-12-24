@@ -2,13 +2,16 @@ package com.kormobazar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.kormobazar.config.SecurityConfig;
 import com.kormobazar.dto.CustomerDashboardResponse.ChecklistItem;
 import com.kormobazar.dto.EmailVerifyResponse;
 import com.kormobazar.dto.ProfileResponse;
@@ -19,10 +22,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+@Import(SecurityConfig.class)
 @WebMvcTest(ProfileController.class)
 class ProfileControllerTest {
 
@@ -40,6 +45,7 @@ class ProfileControllerTest {
                 "rahim_mia",
                 "rahim@example.com",
                 "01711000000",
+                null,
                 "Mirpur 10, Dhaka",
                 null,
                 UserRole.CUSTOMER,
@@ -54,7 +60,7 @@ class ProfileControllerTest {
         );
         when(profileService.getProfile(1L)).thenReturn(response);
 
-        mockMvc.perform(get("/api/profile").param("userId", "1"))
+        mockMvc.perform(get("/api/profile").with(jwt().jwt(token -> token.subject("1"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.addressVerified").value(true))
@@ -72,8 +78,7 @@ class ProfileControllerTest {
                 }
                 """;
 
-        mockMvc.perform(put("/api/profile/location")
-                        .param("userId", "1")
+        mockMvc.perform(put("/api/profile/location").with(jwt().jwt(token -> token.subject("1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidBody))
                 .andExpect(status().isBadRequest());
@@ -98,6 +103,7 @@ class ProfileControllerTest {
                 "rahim_mia",
                 "rahim@example.com",
                 null,
+                null,
                 "Dhanmondi, Dhaka",
                 null,
                 UserRole.CUSTOMER,
@@ -120,12 +126,18 @@ class ProfileControllerTest {
                 }
                 """;
 
-        mockMvc.perform(put("/api/profile/location")
-                        .param("userId", "1")
+        mockMvc.perform(put("/api/profile/location").with(jwt().jwt(token -> token.subject("1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.addressVerified").value(true))
                 .andExpect(jsonPath("$.location.latitude").value(23.7461));
+    }
+
+    @Test
+    void profileRejectsRequestsWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/profile").param("userId", "1"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(profileService);
     }
 }

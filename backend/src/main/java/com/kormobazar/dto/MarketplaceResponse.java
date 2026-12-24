@@ -1,5 +1,6 @@
 package com.kormobazar.dto;
 
+import com.kormobazar.dto.WorkerResponses.Category;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -9,19 +10,18 @@ public record MarketplaceResponse(
         List<EquipmentListing> equipment
 ) {
 
+    /** @param area part of town and city, null when the address does not tell. The full address stays private. */
     public record LaborListing(
             Long workerId,
             String fullName,
-            String occupation,
-            List<String> skills,
-            String bio,
-            String address,
+            List<Category> skills,
+            String area,
             BigDecimal expectedDailyWage,
             int experienceYears,
-            BigDecimal serviceRadiusKm,
-            String availabilityStatus,
-            boolean nidVerified,
-            String profileImageUrl
+            boolean online,
+            String profileImageUrl,
+            double averageRating,
+            int totalReviews
     ) {}
 
     public record EquipmentListing(
@@ -30,7 +30,7 @@ public record MarketplaceResponse(
             String categoryName,
             String description,
             String ownerName,
-            String ownerAddress,
+            String ownerArea,
             BigDecimal hourlyRate,
             BigDecimal dailyRate,
             BigDecimal weeklyRate,

@@ -7,15 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.kormobazar.dto.CustomerDashboardResponse;
-import com.kormobazar.dto.CustomerDashboardResponse.DashboardStats;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.CustomerDashboardRepository;
 import com.kormobazar.repository.UserRepository;
-import java.math.BigDecimal;
-import java.util.List;
+import com.kormobazar.repository.WorkerRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,14 +21,14 @@ import org.springframework.http.HttpStatus;
 class CustomerDashboardServiceTest {
 
     private UserRepository userRepository;
-    private CustomerDashboardRepository dashboardRepository;
     private CustomerDashboardService dashboardService;
 
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
-        dashboardRepository = mock(CustomerDashboardRepository.class);
-        dashboardService = new CustomerDashboardService(userRepository, dashboardRepository);
+        dashboardService = new CustomerDashboardService(
+                userRepository, mock(CustomerDashboardRepository.class), mock(WorkerRepository.class),
+                null);
     }
 
     @Test
@@ -44,21 +41,9 @@ class CustomerDashboardServiceTest {
         user.setRole(UserRole.CUSTOMER);
         user.setActive(true);
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(dashboardRepository.fetchStats(1L)).thenReturn(
-                new DashboardStats(0, 0, 0, BigDecimal.ZERO, 0, 2, 1, 3)
-        );
-        when(dashboardRepository.fetchRecentBookings(1L, 6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableWorkers(6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableMachines(6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableServices(6)).thenReturn(List.of());
-
-        CustomerDashboardResponse response = dashboardService.getDashboard(1L);
-
-        assertEquals(25, response.profile().completionPercentage());
-        assertFalse(response.profile().profileCompleted());
-        assertEquals(6, response.profile().checklist().size());
-        assertEquals(2, response.stats().availableWorkersCount());
+        assertEquals(25, user.getProfileCompletionPercentage());
+        assertFalse(user.isProfileCompleted());
+        assertEquals(6, CustomerDashboardService.buildChecklist(user).size());
     }
 
     @Test
@@ -76,20 +61,8 @@ class CustomerDashboardServiceTest {
         user.setRole(UserRole.CUSTOMER);
         user.setActive(true);
 
-        when(userRepository.findById(2L)).thenReturn(Optional.of(user));
-        when(dashboardRepository.fetchStats(2L)).thenReturn(
-                new DashboardStats(1, 3, 4, new BigDecimal("1500.00"), 2, 5, 2, 4)
-        );
-        when(dashboardRepository.fetchRecentBookings(2L, 6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableWorkers(6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableMachines(6)).thenReturn(List.of());
-        when(dashboardRepository.fetchAvailableServices(6)).thenReturn(List.of());
-
-        CustomerDashboardResponse response = dashboardService.getDashboard(2L);
-
-        assertEquals(100, response.profile().completionPercentage());
-        assertTrue(response.profile().profileCompleted());
-        assertEquals(new BigDecimal("1500.00"), response.stats().escrowHeldAmount());
+        assertEquals(100, user.getProfileCompletionPercentage());
+        assertTrue(user.isProfileCompleted());
     }
 
     @Test

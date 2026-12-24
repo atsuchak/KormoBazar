@@ -1,83 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import type { Language, LandingCopy } from "@/data/landingContent";
+import { BrandLogo } from "@/components/BrandLogo";
+import { authContent } from "@/data/authContent";
+import { landingContent, type Language } from "@/data/landingContent";
 
 interface NavbarProps {
   lang: Language;
   onToggleLang: () => void;
-  copy: LandingCopy;
 }
 
-export function Navbar({ lang, onToggleLang, copy }: NavbarProps) {
+const NAV_LINK =
+  "flex h-11 items-center rounded-lg px-3 text-[15px] font-medium text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-emerald-700";
+
+/** Top bar of the landing page and the public marketplace. */
+export function Navbar({ lang, onToggleLang }: NavbarProps) {
+  const { nav } = landingContent[lang];
+
   return (
-    <header className="sticky top-0 z-50 border-b border-emerald-100 bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <a href="#" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-base font-bold text-white shadow-xs">
-            ক
-          </span>
-          <span className="text-lg font-bold tracking-tight text-slate-900">
-            {copy.brand}
-          </span>
-        </a>
+    <header className="sticky top-0 z-40 border-b border-ink/10 bg-canvas">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+        <Link href="/" aria-label="KormoBazar" className="rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-700">
+          <BrandLogo />
+        </Link>
 
-        <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-          <a href="#services" className="transition-colors hover:text-emerald-700">
-            {copy.nav.services}
-          </a>
-          <a href="#how-it-works" className="transition-colors hover:text-emerald-700">
-            {copy.nav.howItWorks}
-          </a>
-          <a href="#why-us" className="transition-colors hover:text-emerald-700">
-            {copy.nav.whyUs}
-          </a>
-        </nav>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onToggleLang}
-            aria-label={copy.nav.toggleLabel}
-            title={copy.nav.toggleLabel}
-            className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50/70 p-0.5 text-xs font-semibold transition-colors hover:border-emerald-300"
-          >
-            <span
-              className={`rounded-full px-2.5 py-1 transition-colors ${
-                lang === "bn"
-                  ? "bg-emerald-600 text-white"
-                  : "text-slate-600 hover:text-emerald-800"
-              }`}
-            >
-              বাংলা
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-1 transition-colors ${
-                lang === "en"
-                  ? "bg-emerald-600 text-white"
-                  : "text-slate-600 hover:text-emerald-800"
-              }`}
-            >
-              EN
-            </span>
-          </button>
-
-          <Link
-            href="/login"
-            className="inline-flex rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            {copy.nav.login}
+        <nav className="-mr-3 flex items-center sm:mr-0">
+          <Link href="/marketplace" className={`${NAV_LINK} hidden md:flex`}>
+            {nav.marketplace}
           </Link>
-
-          <a
-            href="#services"
-            className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+          <button type="button" onClick={onToggleLang} lang={lang === "bn" ? "en" : "bn"} className={NAV_LINK}>
+            {authContent[lang].switchLanguage}
+          </button>
+          <Link href="/login" className={NAV_LINK}>
+            {nav.login}
+          </Link>
+          <Link
+            href="/signup"
+            className="ml-3 hidden h-10 items-center rounded-lg bg-emerald-700 px-4 text-[15px] font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 sm:flex"
           >
-            {copy.nav.getStarted}
-          </a>
-        </div>
+            {nav.signup}
+          </Link>
+        </nav>
       </div>
     </header>
   );
 }
-

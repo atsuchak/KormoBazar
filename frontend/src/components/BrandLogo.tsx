@@ -1,47 +1,9 @@
-import { useId } from "react";
-
-interface BrandIconProps {
-  className?: string;
-}
-
-/** Custom KormoBazar emblem combining a home roof arch and precision work gear. */
-export function BrandIcon({ className = "h-9 w-9" }: BrandIconProps) {
-  const gradientId = useId();
-
+/** KormoBazar mark: a K made of two parts held by a dovetail joint. Keep app/icon.svg and app/favicon.ico in step. */
+function BrandIcon({ className }: { className: string }) {
   return (
-    <svg
-      viewBox="0 0 36 36"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <defs>
-        <linearGradient
-          id={gradientId}
-          x1="4"
-          y1="2"
-          x2="32"
-          y2="34"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#10B981" />
-          <stop offset="100%" stopColor="#047857" />
-        </linearGradient>
-      </defs>
-      <rect width="36" height="36" rx="9" fill={`url(#${gradientId})`} />
-      <path
-        d="M7.5 16.9L18 7.9L28.5 16.9"
-        stroke="#FFFFFF"
-        strokeWidth="3.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M16.68 17.47L16.72 15.11H19.28L19.32 17.47L21.61 18.79L23.67 17.64L24.95 19.87L22.93 21.08V23.72L24.95 24.93L23.67 27.16L21.61 26.01L19.32 27.33L19.28 29.69H16.72L16.68 27.33L14.39 26.01L12.33 27.16L11.05 24.93L13.07 23.72V21.08L11.05 19.87L12.33 17.64L14.39 18.79Z M18 20.15A2.25 2.25 0 1 0 18 24.65A2.25 2.25 0 1 0 18 20.15Z"
-        fill="#FBBF24"
-      />
+    <svg viewBox="0 0 40 40" aria-hidden="true" className={className}>
+      <path fill="#006045" d="M3 3H17V14L9.5 10.5V29.5L17 26V37H3Z" />
+      <path fill="#fbbf24" d="M10.8 12.6L18.4 16.1V13.5L25 3H37L27 20L37 37H25L18.4 26.5V23.9L10.8 27.4Z" />
     </svg>
   );
 }
@@ -62,8 +24,8 @@ export function BrandLogo({ size = "md", className = "" }: BrandLogoProps) {
   return (
     <span className={`inline-flex items-center gap-2.5 ${className}`.trim()}>
       <BrandIcon className={iconClass} />
-      <span className={`font-english-mode text-slate-900 ${textClass}`}>
-        Kormo<span className="text-emerald-600">Bazar</span>
+      <span className={`font-english-mode text-ink ${textClass}`}>
+        KormoBazar
       </span>
     </span>
   );

@@ -1,28 +1,24 @@
 package com.kormobazar.dto;
 
+import com.kormobazar.dto.WorkerResponses.Category;
+import com.kormobazar.dto.WorkerResponses.Gig;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Public customer-facing detailed profile payload for a marketplace worker. */
+/** Worker details for signed-in customers. Address, location and phone stay private until a booking is confirmed. */
 public record WorkerProfileResponse(
         Long workerId,
         String fullName,
-        String username,
-        String occupation,
-        List<SkillItem> skills,
+        String profileImageUrl,
+        String area,
         String bio,
-        String address,
-        Double latitude,
-        Double longitude,
+        List<Category> skills,
+        List<Gig> gigs,
         BigDecimal expectedDailyWage,
         int experienceYears,
         BigDecimal serviceRadiusKm,
-        String availabilityStatus,
-        boolean nidVerified,
-        boolean addressVerified,
-        boolean phoneVerified,
-        String profileImageUrl,
+        boolean online,
         OffsetDateTime memberSince,
         long completedJobsCount,
         double averageRating,
@@ -30,10 +26,8 @@ public record WorkerProfileResponse(
         List<ReviewItem> reviews
 ) {
 
-    public record SkillItem(
-            String name,
-            String description
-    ) {}
+    /** Time that is already taken. Says nothing about who booked it. */
+    public record BusyTime(OffsetDateTime startAt, OffsetDateTime endAt) {}
 
     public record ReviewItem(
             Long id,

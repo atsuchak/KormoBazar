@@ -13,3 +13,9 @@ Thumbs.db
 
 # Logs
 *.log
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+
+# Local AI session notes
+/summary.md
+/todo.md

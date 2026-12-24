@@ -1,295 +1,135 @@
 export type Language = "bn" | "en";
 
-export interface CategoryItem {
-  id: string;
-  title: string;
-  description: string;
-  examples: string[];
-  cta: string;
-}
-
-export interface StepItem {
-  step: string;
-  title: string;
-  description: string;
-}
-
-export interface FeatureItem {
+interface TextItem {
   title: string;
   description: string;
 }
 
 export interface LandingCopy {
-  brand: string;
-  nav: {
-    services: string;
-    howItWorks: string;
-    whyUs: string;
-    login: string;
-    getStarted: string;
-    toggleLabel: string;
-  };
-  hero: {
-    badge: string;
-    titleStart: string;
-    titleHighlight: string;
-    subtitle: string;
-    primaryButton: string;
-    secondaryButton: string;
-    imageAlt: string;
-    servicePlaceholder: string;
-    locationPlaceholder: string;
-    searchButton: string;
-    popularLabel: string;
-    popularTags: string[];
-  };
-  categories: {
+  nav: { marketplace: string; login: string; signup: string };
+  hero: { title: string; subtitle: string; browse: string; join: string };
+  /** Category names come from the database. `query` is the English name the marketplace search matches. */
+  trades: { heading: string; items: { query: string; name: string }[]; machinery: TextItem };
+  steps: {
     heading: string;
-    subheading: string;
-    items: CategoryItem[];
+    items: TextItem[];
+    preview: { caption: string; trade: string; amount: string; area: string; distance: string; when: string };
   };
-  howItWorks: {
-    heading: string;
-    subheading: string;
-    steps: StepItem[];
-  };
-  whyUs: {
-    heading: string;
-    subheading: string;
-    features: FeatureItem[];
-  };
-  cta: {
-    heading: string;
-    subheading: string;
-    hireButton: string;
-    joinButton: string;
-  };
-  footer: {
-    tagline: string;
-    rights: string;
-  };
+  promises: { heading: string; items: TextItem[] };
+  footer: { heading: string; hire: string; work: string; help: string; rights: string };
 }
 
 export const landingContent: Record<Language, LandingCopy> = {
   bn: {
-    brand: "কর্মবাজার",
-    nav: {
-      services: "সেবাসমূহ",
-      howItWorks: "কীভাবে কাজ করে",
-      whyUs: "কেন কর্মবাজার",
-      login: "লগইন",
-      getStarted: "শুরু করুন",
-      toggleLabel: "ভাষা ও ফন্ট পরিবর্তন",
-    },
+    nav: { marketplace: "মার্কেটপ্লেস", login: "লগইন", signup: "অ্যাকাউন্ট খুলুন" },
     hero: {
-      badge: "মধ্যস্থতাকারী ছাড়াই সরাসরি সংযোগ",
-      titleStart: "দক্ষ শ্রমিক, যন্ত্রপাতি ও হোম সার্ভিস",
-      titleHighlight: "একই প্ল্যাটফর্মে",
-      subtitle:
-        "আপনার এলাকার যাচাইকৃত শ্রমিক নিয়োগ করুন, কৃষি বা নির্মাণ যন্ত্রপাতি ভাড়া নিন এবং ঘরের যেকোনো কাজের জন্য বিশ্বস্ত টেকনিশিয়ান খুঁজুন সহজেই।",
-      primaryButton: "সেবা খুঁজুন",
-      secondaryButton: "প্রোভাইডার হিসেবে যুক্ত হোন",
-      imageAlt: "কর্মবাজার শ্রম, যন্ত্রপাতি ও হোম সার্ভিস প্ল্যাটফর্ম",
-      servicePlaceholder: "কী খুঁজছেন? (যেমন: ইলেকট্রিশিয়ান, ট্রাক্টর)",
-      locationPlaceholder: "এলাকা / লোকেশন",
-      searchButton: "খুঁজুন",
-      popularLabel: "জনপ্রিয়:",
-      popularTags: ["ইলেকট্রিশিয়ান", "প্লাম্বার", "ট্রাক্টর", "রাজমিস্ত্রি", "এসি সার্ভিস"],
+      title: "কাছের মিস্ত্রি ডাকুন, কাছের কাজ ধরুন",
+      subtitle: "কী কাজ, কখন আর কত টাকা, আগে থেকেই জানা থাকে। কথা হয় সরাসরি, মাঝে কেউ নেই।",
+      browse: "মার্কেটপ্লেস দেখুন",
+      join: "কাজ করতে চাই",
     },
-    categories: {
-      heading: "আমাদের প্রধান সেবাসমূহ",
-      subheading: "প্রয়োজন অনুযায়ী ক্যাটাগরি বেছে নিন এবং কাছাকাছি সেবা প্রদানকারীর সাথে যুক্ত হোন।",
+    trades: {
+      heading: "কোন কাজের মানুষ লাগবে?",
       items: [
-        {
-          id: "labor",
-          title: "শ্রমিক নিয়োগ",
-          description:
-            "দক্ষতা, মজুরি ও অবস্থান দেখে সরাসরি শ্রমিক নিয়োগ দিন। একসাথে একাধিক শ্রমিক বুকিংয়ের সুবিধা।",
-          examples: ["রাজমিস্ত্রি", "কৃষি শ্রমিক", "লোডিং কর্মী"],
-          cta: "শ্রমিক খুঁজুন",
-        },
-        {
-          id: "machinery",
-          title: "যন্ত্রপাতি ভাড়া",
-          description:
-            "ঘণ্টা, দিন বা সপ্তাহের হিসাবে প্রয়োজনীয় যন্ত্রপাতি ভাড়া নিন। অপারেটর ও ডেলিভারি অপশনসহ।",
-          examples: ["ট্রাক্টর", "হার্ভেস্টার", "এক্সকাভেটর"],
-          cta: "যন্ত্রপাতি দেখুন",
-        },
-        {
-          id: "home",
-          title: "হোম সার্ভিস",
-          description:
-            "ঘরের জরুরি মেরামত বা রক্ষণাবেক্ষণের জন্য কাছের যাচাইকৃত টেকনিশিয়ান ও কর্মী খুঁজে নিন।",
-          examples: ["ইলেকট্রিশিয়ান", "প্লাম্বার", "এসি মেকানিক"],
-          cta: "সার্ভিস বুক করুন",
-        },
+        { query: "Mason", name: "রাজমিস্ত্রি" },
+        { query: "Electrician", name: "ইলেকট্রিশিয়ান" },
+        { query: "Plumber", name: "প্লাম্বার" },
+        { query: "Painter", name: "রংমিস্ত্রি" },
+        { query: "Carpenter", name: "কাঠমিস্ত্রি" },
+        { query: "Mason helper", name: "জোগালি" },
+        { query: "Day labourer", name: "দিনমজুর" },
+        { query: "Farm worker", name: "কৃষিশ্রমিক" },
       ],
+      machinery: { title: "যন্ত্রপাতি ভাড়া", description: "ট্রাক্টর, ক্রেন, পানির পাম্প" },
     },
-    howItWorks: {
-      heading: "কীভাবে কাজ করে",
-      subheading: "মাত্র তিনটি সহজ ধাপে আপনার প্রয়োজনীয় সেবা নিশ্চিত করুন।",
-      steps: [
-        {
-          step: "০১",
-          title: "খুঁজুন ও তুলনা করুন",
-          description: "লোকেশন ও ক্যাটাগরি দিয়ে কাছাকাছি কর্মী বা যন্ত্রপাতির রেটিং ও মূল্য দেখুন।",
-        },
-        {
-          step: "০২",
-          title: "সরাসরি কথা ও বুকিং",
-          description: "মধ্যস্থতাকারী ছাড়াই সরাসরি দাম আলোচনা করে বুকিং রিকোয়েস্ট পাঠান।",
-        },
-        {
-          step: "০৩",
-          title: "নিরাপদ পেমেন্ট ও রিভিউ",
-          description: "কাজ শেষে অনলাইনে নিরাপদ পেমেন্ট করুন এবং আপনার অভিজ্ঞতা অনুযায়ী রিভিউ দিন।",
-        },
+    steps: {
+      heading: "অনুরোধ থেকে কাজ, চার ধাপে",
+      items: [
+        { title: "কাজের কথা জানান", description: "কী কাজ, কোথায়, কখন, আর কত টাকা দেবেন" },
+        { title: "কাছের কর্মীর ফোনে যায়", description: "যাঁরা অনলাইনে আছেন আর কাজটি পারেন, তাঁরাই অনুরোধ পান" },
+        { title: "একজন কাজটি নেন", description: "তাঁর ওই সময়টুকু আপনার জন্য ধরা থাকে" },
+        { title: "আপনি নিশ্চিত করেন", description: "এরপর কর্মী আপনার ঠিকানা ও ফোন নম্বর দেখতে পান" },
       ],
+      preview: {
+        caption: "কর্মীর ফোনে অনুরোধ যেভাবে আসে",
+        trade: "ইলেকট্রিশিয়ান",
+        amount: "৳৮০০",
+        area: "মিরপুর ১০, ঢাকা",
+        distance: "১.২ কিমি",
+        when: "আজ, বিকাল ৪টা থেকে সন্ধ্যা ৬টা",
+      },
     },
-    whyUs: {
-      heading: "কেন কর্মবাজার ব্যবহার করবেন",
-      subheading: "স্বচ্ছতা, নিরাপত্তা ও দ্রুত সেবার নিশ্চয়তা।",
-      features: [
-        {
-          title: "এনআইডি ও ওটিপি যাচাইকৃত প্রোফাইল",
-          description: "প্রতিটি কর্মী ও সেবা প্রদানকারীর পরিচয় যাচাই করা, যাতে আপনি নিশ্চিন্তে কাজ করাতে পারেন।",
-        },
-        {
-          title: "জিপিএস ভিত্তিক নিকটস্থ সার্চ",
-          description: "আপনার সবচেয়ে কাছের সহজলভ্য কর্মী ও যন্ত্রপাতি দ্রুত খুঁজে পাওয়ার স্মার্ট সুবিধা।",
-        },
-        {
-          title: "কোনো অতিরিক্ত দালাল খরচ নেই",
-          description: "গ্রাহক ও কর্মী সরাসরি যোগাযোগ করায় ন্যায্য মজুরি ও সঠিক মূল্য নিশ্চিত হয়।",
-        },
-        {
-          title: "নিরাপদ অনলাইন পেমেন্ট",
-          description: "SSLCommerz-এর মাধ্যমে ঝামেলামুক্ত ও নির্ভরযোগ্য লেনদেনের ব্যবস্থা।",
-        },
+    promises: {
+      heading: "কাজের আগেই সব কথা পরিষ্কার",
+      items: [
+        { title: "টাকার অঙ্ক আগে", description: "কত টাকা পাবেন, কর্মী সেটা দেখেই কাজ নেন" },
+        { title: "নম্বর থাকে গোপন", description: "কাজ নিশ্চিত হওয়ার আগে আপনার ঠিকানা বা ফোন নম্বর কেউ দেখেন না" },
+        { title: "কাছের মানুষ আগে", description: "কাছের কর্মীরা আগে অনুরোধ পান, দূরের কর্মীরা পরে" },
+        { title: "এক সময়ে এক কাজ", description: "একই সময়ে একজন কর্মী দুই জায়গায় কাজ নিতে পারেন না" },
       ],
-    },
-    cta: {
-      heading: "আজই আপনার কাজ শুরু করুন",
-      subheading:
-        "দক্ষ কর্মী খুঁজছেন অথবা নিজের সেবা ও যন্ত্রপাতি ভাড়া দিতে চান? এখনই কর্মবাজারে যুক্ত হোন।",
-      hireButton: "সেবা খুঁজুন",
-      joinButton: "প্রোভাইডার হিসেবে যুক্ত হোন",
     },
     footer: {
-      tagline: "শ্রম, যন্ত্রপাতি ও হোম সার্ভিসের বিশ্বস্ত ডিজিটাল মার্কেটপ্লেস।",
-      rights: "© ২০২৬ কর্মবাজার (KormoBazar)। সর্বস্বত্ব সংরক্ষিত।",
+      heading: "আজ কোন কাজটা সারবেন?",
+      hire: "মিস্ত্রি খুঁজুন",
+      work: "কাজ খুঁজুন",
+      help: "সাহায্য",
+      rights: "© ২০২৬ কর্মবাজার",
     },
   },
   en: {
-    brand: "KormoBazar",
-    nav: {
-      services: "Services",
-      howItWorks: "How it works",
-      whyUs: "Why KormoBazar",
-      login: "Log in",
-      getStarted: "Get Started",
-      toggleLabel: "Switch language and font",
-    },
+    nav: { marketplace: "Marketplace", login: "Log in", signup: "Create account" },
     hero: {
-      badge: "Direct connection without middlemen",
-      titleStart: "Skilled workers, machinery & home services",
-      titleHighlight: "in one place",
-      subtitle:
-        "Hire verified local workers, rent agricultural or construction machinery, and book trusted home service technicians effortlessly.",
-      primaryButton: "Find Services",
-      secondaryButton: "Join as a Provider",
-      imageAlt: "KormoBazar labor, machinery, and home service illustration",
-      servicePlaceholder: "What do you need? (e.g. Electrician, Tractor)",
-      locationPlaceholder: "Area / Location",
-      searchButton: "Search",
-      popularLabel: "Popular:",
-      popularTags: ["Electrician", "Plumber", "Tractor", "Mason", "AC Repair"],
+      title: "Hire workers nearby, find work nearby",
+      subtitle: "The job, the time and the pay are clear from the start. You deal directly, with no one in between.",
+      browse: "Visit marketplace",
+      join: "I want to work",
     },
-    categories: {
-      heading: "Core Services",
-      subheading: "Pick a category and connect directly with verified providers near you.",
+    trades: {
+      heading: "Who do you need?",
       items: [
-        {
-          id: "labor",
-          title: "Labor Marketplace",
-          description:
-            "Browse worker profiles by skill, expected wage, and location. Hire one or multiple workers together.",
-          examples: ["Masons", "Farm Workers", "Loaders"],
-          cta: "Find Workers",
-        },
-        {
-          id: "machinery",
-          title: "Machinery Rental",
-          description:
-            "Rent heavy or farm equipment hourly, daily, or weekly with optional operator and delivery support.",
-          examples: ["Tractors", "Harvesters", "Excavators"],
-          cta: "Browse Machinery",
-        },
-        {
-          id: "home",
-          title: "Home Services",
-          description:
-            "Find nearby technicians for everyday repairs, installation, and home maintenance with transparent ratings.",
-          examples: ["Electricians", "Plumbers", "AC Mechanics"],
-          cta: "Book a Service",
-        },
+        { query: "Mason", name: "Mason" },
+        { query: "Electrician", name: "Electrician" },
+        { query: "Plumber", name: "Plumber" },
+        { query: "Painter", name: "Painter" },
+        { query: "Carpenter", name: "Carpenter" },
+        { query: "Mason helper", name: "Mason helper" },
+        { query: "Day labourer", name: "Day labourer" },
+        { query: "Farm worker", name: "Farm worker" },
       ],
+      machinery: { title: "Rent machinery", description: "Tractors, cranes, water pumps" },
     },
-    howItWorks: {
-      heading: "How It Works",
-      subheading: "Get your job done in three simple steps.",
-      steps: [
-        {
-          step: "01",
-          title: "Search & Compare",
-          description: "Filter nearby workers or machinery by location, availability, wage, and ratings.",
-        },
-        {
-          step: "02",
-          title: "Negotiate & Book",
-          description: "Connect directly without middlemen, agree on pricing, and send a booking request.",
-        },
-        {
-          step: "03",
-          title: "Pay Safely & Review",
-          description: "Complete payment online securely after the job and leave a verified rating.",
-        },
+    steps: {
+      heading: "From request to work in four steps",
+      items: [
+        { title: "Describe the job", description: "What, where, when, and how much you will pay" },
+        { title: "Nearby workers get it", description: "Only those who are online and know the trade" },
+        { title: "One of them takes it", description: "That time slot is held for you" },
+        { title: "You confirm", description: "The worker can then see your address and phone number" },
       ],
+      preview: {
+        caption: "How a request looks on the worker’s phone",
+        trade: "Electrician",
+        amount: "৳800",
+        area: "Mirpur 10, Dhaka",
+        distance: "1.2 km",
+        when: "Today, 4 PM to 6 PM",
+      },
     },
-    whyUs: {
-      heading: "Why KormoBazar",
-      subheading: "Built for transparency, speed, and trust.",
-      features: [
-        {
-          title: "NID & OTP Verified Profiles",
-          description: "Every worker and service provider goes through identity checks for peace of mind.",
-        },
-        {
-          title: "GPS Nearby Discovery",
-          description: "Quickly locate available workers and equipment closest to your job site.",
-        },
-        {
-          title: "Zero Middleman Fees",
-          description: "Direct communication ensures fair wages for workers and lower costs for customers.",
-        },
-        {
-          title: "Secure Online Payments",
-          description: "Reliable and hassle-free digital transactions powered by SSLCommerz.",
-        },
+    promises: {
+      heading: "Everything is clear before work starts",
+      items: [
+        { title: "Pay comes first", description: "Workers see the amount before they take a job" },
+        { title: "Your number stays private", description: "No one sees your address or phone until you confirm" },
+        { title: "Closest people first", description: "Nearby workers get the request before those further away" },
+        { title: "One job at a time", description: "A worker cannot take two jobs for the same hours" },
       ],
-    },
-    cta: {
-      heading: "Ready to get started?",
-      subheading:
-        "Whether you need to hire help or list your skills and machinery, join KormoBazar today.",
-      hireButton: "Find Services",
-      joinButton: "Join as a Provider",
     },
     footer: {
-      tagline: "Direct digital marketplace for labor, machinery rental, and home services.",
-      rights: "© 2026 KormoBazar. All rights reserved.",
+      heading: "What needs doing today?",
+      hire: "Find a worker",
+      work: "Find work",
+      help: "Help",
+      rights: "© 2026 KormoBazar",
     },
   },
 };
-
