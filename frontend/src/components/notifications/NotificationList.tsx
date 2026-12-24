@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect } from "react";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { LoadState } from "@/components/worker/WorkerShell";
+import { notificationContent, notificationHref } from "@/data/notificationContent";
+import { formatMoment } from "@/lib/format";
+import { useLanguage } from "@/lib/language";
+
+const SEEN_AFTER_MS = 2500;
+
+/** The notification center. Opening it marks everything as read after a moment. */
+export function NotificationList({ worker = false }: { worker?: boolean }) {
+  const [lang] = useLanguage();
+  const copy = notificationContent[lang];
+  const { items, unread, failed, reload, markAllRead } = useNotifications();
+
+  useEffect(() => {
+    if (unread === 0) return;
+    const timer = setTimeout(markAllRead, SEEN_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [unread, markAllRead]);
+
+  if (!items) return <LoadState failed={failed} onRetry={reload} />;
+  if (items.length === 0) {
+    return (
+      <div className="px-5 py-12 text-center">
+        <p className="text-lg font-medium">{copy.empty}</p>
+        <p className="mt-1 text-base text-ink-soft">{copy.emptyNote}</p>
+      </div>
+    );
+  }
+  return (
+    <ul className="divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Link
+            href={notificationHref(item, worker)}
+            className="flex items-start gap-3 px-5 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
+          >
+            <span className="min-w-0 flex-1">
+              <span className={`block text-base leading-6 break-words ${item.read ? "" : "font-medium"}`}>
+                {copy.text[item.type](item.subject)}
+              </span>
+              <span className="block text-sm leading-5 text-ink-soft">{formatMoment(item.createdAt, lang)}</span>
+            </span>
+            {!item.read && <span className="shrink-0 text-sm leading-6 text-red-700">{copy.unread}</span>}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
