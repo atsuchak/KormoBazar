@@ -1,315 +1,191 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HeroCarousel, type HeroSlide } from "@/components/HeroCarousel";
+import Link from "next/link";
+import { useId } from "react";
+import { MarketStall } from "@/components/MarketStall";
 import { Navbar } from "@/components/Navbar";
-import { landingContent, type Language } from "@/data/landingContent";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
+import { TradeIcon } from "@/components/worker/icons";
+import { authContent } from "@/data/authContent";
+import { landingContent } from "@/data/landingContent";
+import { workerContent } from "@/data/workerContent";
+import { useLanguage } from "@/lib/language";
 
-function CategoryIcon({ id }: { id: string }) {
-  if (id === "labor") {
-    return (
-      <svg className="h-5 w-5 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-      </svg>
-    );
-  }
-  if (id === "machinery") {
-    return (
-      <svg className="h-5 w-5 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    );
-  }
+const SECTION = "mx-auto max-w-6xl px-5";
+const HEADING = "text-[28px] font-semibold leading-10 text-balance lg:text-4xl lg:leading-[1.35]";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700";
+
+/** Shop awning edge, as on the market stall. */
+function Awning() {
+  const id = useId();
   return (
-    <svg className="h-5 w-5 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+    <svg aria-hidden="true" className="block h-11 w-full">
+      <defs>
+        <pattern id={id} width="72" height="44" patternUnits="userSpaceOnUse">
+          <path d="M0 0H36V26A18 18 0 0 1 0 26Z" fill="#fbbf24" />
+          <path d="M36 0H72V26A18 18 0 0 1 36 26Z" fill="#ffffff" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="44" fill={`url(#${id})`} />
     </svg>
   );
 }
 
 export function LandingPage() {
-  const [lang, setLang] = useState<Language>("bn");
-  const [serviceQuery, setServiceQuery] = useState("");
-  const [locationQuery, setLocationQuery] = useState("");
-
-  const copy = landingContent[lang];
-
-  const heroSlides: HeroSlide[] = [
-    { src: "/images/hero-slide-1.jpg", alt: copy.hero.imageAlt },
-    { src: "/images/hero-slide-2.jpg", alt: copy.categories.items[1].title },
-    { src: "/images/hero-slide-3.jpg", alt: copy.categories.items[2].title },
-  ];
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
-
-  const toggleLanguage = () => {
-    setLang((prev) => (prev === "bn" ? "en" : "bn"));
-  };
+  const [lang, toggleLanguage] = useLanguage();
+  const { hero, trades, steps, promises, footer } = landingContent[lang];
+  const requestCopy = workerContent[lang].request;
 
   return (
-    <div
-      className={`flex min-h-screen flex-col bg-white text-slate-900 ${
-        lang === "bn" ? "font-bangla-mode" : "font-english-mode"
-      }`}
-    >
-      <Navbar lang={lang} onToggleLang={toggleLanguage} copy={copy} />
+    <div className={`min-h-dvh bg-canvas text-ink ${lang === "bn" ? "font-bangla-mode" : "font-english-mode"}`}>
+      <Navbar lang={lang} onToggleLang={toggleLanguage} />
 
-      <main className="flex-1">
-        {/* Hero Section */}
-        <section className="relative flex min-h-[calc(100vh-4rem)] flex-col justify-center overflow-hidden bg-gradient-to-b from-emerald-50/70 via-white to-white py-12 sm:py-16">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-              {/* Left: Title, Subtitle, Supporting Buttons */}
-              <div className="text-center lg:col-span-6 lg:text-left">
-                <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1 text-xs font-medium text-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  {copy.hero.badge}
-                </span>
-
-                <h1 className="mt-5 text-3xl font-bold tracking-tight text-slate-900 sm:text-5xl sm:leading-[1.18]">
-                  {copy.hero.titleStart}{" "}
-                  <span className="text-emerald-600">{copy.hero.titleHighlight}</span>
-                </h1>
-
-                <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg lg:mx-0">
-                  {copy.hero.subtitle}
-                </p>
-
-                <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
-                  <a
-                    href="#services"
-                    className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                  >
-                    {copy.hero.primaryButton}
-                  </a>
-                  <a
-                    href="#cta"
-                    className="rounded-xl border border-emerald-200 bg-white px-6 py-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50"
-                  >
-                    {copy.hero.secondaryButton}
-                  </a>
-                </div>
-              </div>
-
-              {/* Right: Hero Image Carousel */}
-              <div className="lg:col-span-6">
-                <HeroCarousel slides={heroSlides} intervalMs={2800} />
+      <main>
+        <section className="overflow-hidden bg-[#cfe8d6]">
+          <div className={`${SECTION} lg:grid lg:h-[calc(100dvh-4rem)] lg:max-h-[760px] lg:min-h-[540px] lg:grid-cols-2 lg:gap-16`}>
+            <div className="relative z-10 pb-6 pt-10 lg:self-center lg:pb-36 lg:pt-0">
+              <h1 className="text-[36px] font-semibold leading-[1.3] text-balance lg:text-[52px]">{hero.title}</h1>
+              <p className="mt-4 max-w-md text-lg leading-7 text-ink-soft">{hero.subtitle}</p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Link href="/marketplace" className={`${PRIMARY_BUTTON} sm:w-auto`}>
+                  {hero.browse}
+                </Link>
+                <Link href="/signup" className={`${SECONDARY_BUTTON} sm:w-auto`}>
+                  {hero.join}
+                </Link>
               </div>
             </div>
+            <MarketStall wide copy={authContent[lang].stall} className="mx-auto aspect-[9/10] max-w-lg lg:mx-0 lg:aspect-auto lg:max-w-none" />
+          </div>
+        </section>
 
-            {/* Bottom Search Box */}
-            <div className="mx-auto mt-12 max-w-4xl">
-              <form
-                onSubmit={(e) => e.preventDefault()}
-                className="flex flex-col gap-2.5 rounded-2xl border border-emerald-100 bg-white p-2 shadow-sm sm:flex-row sm:items-center"
-              >
-                <input
-                  type="text"
-                  value={serviceQuery}
-                  onChange={(e) => setServiceQuery(e.target.value)}
-                  placeholder={copy.hero.servicePlaceholder}
-                  className="w-full rounded-xl px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-emerald-50/30 focus:outline-none"
-                />
-                <div className="hidden h-6 w-px bg-emerald-100 sm:block" />
-                <input
-                  type="text"
-                  value={locationQuery}
-                  onChange={(e) => setLocationQuery(e.target.value)}
-                  placeholder={copy.hero.locationPlaceholder}
-                  className="w-full rounded-xl px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-emerald-50/30 focus:outline-none sm:max-w-[200px]"
-                />
-                <button
-                  type="submit"
-                  className="shrink-0 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+        <section className={`${SECTION} py-16 lg:py-24`}>
+          <h2 className={HEADING}>{trades.heading}</h2>
+          <ul className="mt-8 grid grid-cols-2 gap-x-6 border-t border-ink/10 lg:mt-12 lg:grid-cols-4 lg:gap-x-12">
+            {trades.items.map(({ query, name }) => (
+              <li key={query} className="border-b border-ink/10">
+                <Link
+                  href={`/marketplace?tab=labor&q=${encodeURIComponent(query)}`}
+                  className={`group flex h-28 flex-col justify-center gap-3 text-lg font-medium transition-colors hover:text-emerald-800 lg:h-36 lg:text-xl ${FOCUS}`}
                 >
-                  {copy.hero.searchButton}
-                </button>
-              </form>
+                  <TradeIcon trade={query} className="h-8 w-8 text-emerald-700" />
+                  {name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 text-base text-ink-soft">
+            <Link
+              href="/marketplace?tab=equipment"
+              className={`font-semibold text-emerald-800 underline decoration-emerald-800/30 underline-offset-4 transition-colors hover:decoration-emerald-800 ${FOCUS}`}
+            >
+              {trades.machinery.title}
+            </Link>
+            <span className="ml-3">{trades.machinery.description}</span>
+          </p>
+        </section>
 
-              {/* Popular Tags */}
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500">
-                <span>{copy.hero.popularLabel}</span>
-                {copy.hero.popularTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setServiceQuery(tag)}
-                    className="rounded-full border border-emerald-100 bg-emerald-50/50 px-3 py-1 text-emerald-800 transition-colors hover:border-emerald-200 hover:bg-emerald-100/70"
-                  >
-                    {tag}
-                  </button>
+        <section className="bg-white">
+          <div className={`${SECTION} grid gap-12 py-16 lg:grid-cols-[1fr_360px] lg:items-center lg:gap-24 lg:py-24`}>
+            <div>
+              <h2 className={HEADING}>{steps.heading}</h2>
+              <ol className="mt-8 lg:mt-12">
+                {steps.items.map(({ title, description }, i) => (
+                  <li key={title} className="flex gap-6 border-t border-ink/10 py-5">
+                    <span aria-hidden="true" className="w-6 shrink-0 text-2xl font-semibold leading-8 tabular-nums text-emerald-700">
+                      {(i + 1).toLocaleString(lang === "bn" ? "bn-BD" : "en-US")}
+                    </span>
+                    <div>
+                      <h3 className="text-xl font-semibold leading-8">{title}</h3>
+                      <p className="mt-1 text-base leading-7 text-ink-soft">{description}</p>
+                    </div>
+                  </li>
                 ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Core Services */}
-        <section id="services" className="scroll-mt-16 border-t border-emerald-100/80 bg-white py-20 sm:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                {copy.categories.heading}
-              </h2>
-              <p className="mt-2.5 text-sm text-slate-600 sm:text-base">
-                {copy.categories.subheading}
-              </p>
+              </ol>
             </div>
 
-            <div className="mt-12 grid gap-6 md:grid-cols-3">
-              {copy.categories.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between rounded-2xl border border-emerald-100 bg-white p-6 transition-all hover:border-emerald-200 hover:shadow-sm"
-                >
-                  <div>
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50">
-                      <CategoryIcon id={item.id} />
-                    </div>
-                    <h3 className="mt-5 text-lg font-semibold text-slate-900">
-                      {item.title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                      {item.description}
-                    </p>
-                    <div className="mt-4 flex flex-wrap gap-1.5">
-                      {item.examples.map((ex) => (
-                        <span
-                          key={ex}
-                          className="rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800"
-                        >
-                          {ex}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <a
-                    href="#cta"
-                    className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 transition-colors hover:text-emerald-800"
-                  >
-                    {item.cta}
-                    <span aria-hidden="true">-&gt;</span>
-                  </a>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* How It Works */}
-        <section id="how-it-works" className="border-y border-emerald-100 bg-emerald-50/40 py-16 sm:py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                {copy.howItWorks.heading}
-              </h2>
-              <p className="mt-2.5 text-sm text-slate-600 sm:text-base">
-                {copy.howItWorks.subheading}
-              </p>
-            </div>
-
-            <div className="mt-12 grid gap-6 md:grid-cols-3">
-              {copy.howItWorks.steps.map((s) => (
-                <div
-                  key={s.step}
-                  className="rounded-2xl border border-emerald-100 bg-white p-6"
-                >
-                  <span className="inline-block rounded-lg bg-emerald-100/80 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                    {s.step}
-                  </span>
-                  <h3 className="mt-4 text-lg font-semibold text-slate-900">
-                    {s.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    {s.description}
+            {/* Still picture of the worker's RequestSheet */}
+            <figure className="mx-auto w-full max-w-[360px]">
+              <div aria-hidden="true" className="overflow-hidden rounded-2xl border border-ink/10 bg-canvas">
+                <div className="bg-[#006045] pb-4 text-center text-lg font-semibold text-white">
+                  <Awning />
+                  <p className="mt-3 tabular-nums">
+                    {(48).toLocaleString(lang === "bn" ? "bn-BD" : "en-US")} {requestCopy.seconds}
                   </p>
                 </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Why KormoBazar */}
-        <section id="why-us" className="py-16 sm:py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                {copy.whyUs.heading}
-              </h2>
-              <p className="mt-2.5 text-sm text-slate-600 sm:text-base">
-                {copy.whyUs.subheading}
-              </p>
-            </div>
-
-            <div className="mt-12 grid gap-5 sm:grid-cols-2">
-              {copy.whyUs.features.map((feat) => (
-                <div
-                  key={feat.title}
-                  className="flex gap-4 rounded-2xl border border-emerald-100 bg-white p-6"
-                >
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">
-                      {feat.title}
-                    </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                      {feat.description}
+                <div className="p-5">
+                  <p className="text-sm text-ink-soft">{requestCopy.title}</p>
+                  <p className="mt-1 flex items-center gap-2 text-2xl font-semibold leading-9">
+                    <TradeIcon trade="Electrician" className="h-7 w-7 text-emerald-700" />
+                    {steps.preview.trade}
+                  </p>
+                  <p className="mt-3 text-[40px] font-semibold leading-12 tabular-nums">{steps.preview.amount}</p>
+                  <div className="mt-4 divide-y divide-ink/10 border-y border-ink/10 text-base">
+                    <p className="flex justify-between gap-4 py-3">
+                      <span>{steps.preview.area}</span>
+                      <span className="shrink-0 font-semibold">
+                        {steps.preview.distance} {requestCopy.away}
+                      </span>
                     </p>
+                    <p className="py-3">{steps.preview.when}</p>
                   </div>
+                  <p className="mt-5 flex h-13 items-center justify-center rounded-xl bg-emerald-700 text-lg font-semibold text-white">
+                    {requestCopy.accept}
+                  </p>
+                  <p className="mt-3 flex h-12 items-center justify-center rounded-xl border border-ink/15 bg-white text-base font-semibold">
+                    {requestCopy.decline}
+                  </p>
                 </div>
-              ))}
-            </div>
+              </div>
+              <figcaption className="mt-4 text-center text-sm text-ink-soft">{steps.preview.caption}</figcaption>
+            </figure>
           </div>
         </section>
 
-        {/* CTA Banner */}
-        <section id="cta" className="pb-20 pt-4">
-          <div className="mx-auto max-w-5xl px-4 sm:px-6">
-            <div className="rounded-3xl border border-emerald-200 bg-emerald-50/80 px-6 py-12 text-center sm:px-12">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                {copy.cta.heading}
-              </h2>
-              <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-                {copy.cta.subheading}
-              </p>
-              <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-                <a
-                  href="#services"
-                  className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                >
-                  {copy.cta.hireButton}
-                </a>
-                <a
-                  href="#services"
-                  className="rounded-xl border border-emerald-300 bg-white px-6 py-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50"
-                >
-                  {copy.cta.joinButton}
-                </a>
+        <section className={`${SECTION} grid gap-8 py-16 lg:grid-cols-[2fr_3fr] lg:gap-24 lg:py-24`}>
+          <h2 className={HEADING}>{promises.heading}</h2>
+          <dl>
+            {promises.items.map(({ title, description }) => (
+              <div key={title} className="border-t border-ink/10 py-5 sm:grid sm:grid-cols-[200px_1fr] sm:gap-6">
+                <dt className="text-lg font-semibold leading-7">{title}</dt>
+                <dd className="mt-1 text-base leading-7 text-ink-soft sm:mt-0">{description}</dd>
               </div>
-            </div>
-          </div>
+            ))}
+          </dl>
         </section>
       </main>
 
-      {/* Minimal Footer */}
-      <footer className="border-t border-emerald-100 bg-white py-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center sm:flex-row sm:px-6 sm:text-left">
-          <div>
-            <span className="text-base font-bold text-slate-900">{copy.brand}</span>
-            <p className="mt-1 text-xs text-slate-500">{copy.footer.tagline}</p>
+      <footer className="bg-[#006045] text-white">
+        <Awning />
+        <div className={`${SECTION} pb-8 pt-12 lg:pt-16`}>
+          <div className="lg:flex lg:items-center lg:justify-between lg:gap-16">
+            <h2 className={HEADING}>{footer.heading}</h2>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:mt-0">
+              <Link
+                href="/marketplace"
+                className="flex h-13 items-center justify-center rounded-xl bg-amber-400 px-6 text-base font-semibold text-ink transition-colors hover:bg-amber-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {footer.hire}
+              </Link>
+              <Link
+                href="/signup"
+                className="flex h-13 items-center justify-center rounded-xl border border-white/40 px-6 text-base font-semibold transition-colors hover:border-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {footer.work}
+              </Link>
+            </div>
           </div>
-          <p className="text-xs text-slate-500">{copy.footer.rights}</p>
+          <div className="mt-16 flex items-center justify-between border-t border-white/20 pt-4 text-sm text-white/80">
+            <p>{footer.rights}</p>
+            <Link
+              href="/help"
+              className="flex h-11 items-center font-medium underline decoration-white/40 underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+            >
+              {footer.help}
+            </Link>
+          </div>
         </div>
       </footer>
     </div>
   );
 }
-
