@@ -36,6 +36,10 @@ public class User {
     @Column(name = "phone", unique = true, length = 20)
     private String phone;
 
+    /** Where refunds and shares of an advance go. */
+    @Column(name = "bkash_number", length = 11)
+    private String bkashNumber;
+
     @Column(name = "email", nullable = false, unique = true, length = 150)
     private String email;
 
