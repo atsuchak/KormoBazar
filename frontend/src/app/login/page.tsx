@@ -2,125 +2,104 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { PasswordInput } from "@/components/auth/PasswordInput";
-import { loginUser, saveUserSession, type AuthResponse } from "@/lib/api";
+import { Field, FormError } from "@/components/auth/Field";
+import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { authContent, type AuthCopy } from "@/data/authContent";
+import { ApiError, homePath, isValidEmail, loginUser, saveUserSession } from "@/lib/api";
+import { useLanguage } from "@/lib/language";
 
-const INPUT_CLASS =
-  "w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10";
+type ErrorKey = keyof AuthCopy["errors"];
+
+const LOGIN_ERRORS: Record<number, ErrorKey> = {
+  401: "wrongLogin",
+  403: "inactive",
+  429: "tooMany",
+};
 
 export default function LoginPage() {
   const router = useRouter();
+  const [lang] = useLanguage();
+  const { fields, signIn, errors } = authContent[lang];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [session, setSession] = useState<AuthResponse | null>(null);
+  const [invalid, setInvalid] = useState<{ email?: ErrorKey; password?: ErrorKey }>({});
+  const [formError, setFormError] = useState<ErrorKey | null>(null);
+
+  // Next.js keeps this page mounted after leaving it, so it must not come back busy or with the old password.
+  useEffect(
+    () => () => {
+      setLoading(false);
+      setPassword("");
+    },
+    []
+  );
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    setSession(null);
-    setLoading(true);
+    const found: typeof invalid = {};
+    if (!isValidEmail(email)) found.email = "email";
+    if (!password) found.password = "password";
+    setInvalid(found);
+    setFormError(null);
+    const firstInvalid = Object.keys(found)[0];
+    if (firstInvalid) {
+      document.getElementById(`login-${firstInvalid}`)?.focus();
+      return;
+    }
 
+    setLoading(true);
     try {
-      const response = await loginUser({ email: email.trim(), password });
-      saveUserSession(response);
-      setSession(response);
-      router.push("/dashboard");
+      const user = await loginUser({ email: email.trim(), password });
+      saveUserSession(user);
+      router.push(homePath(user.role));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to log in.");
-    } finally {
+      setFormError((err instanceof ApiError && LOGIN_ERRORS[err.status]) || "server");
       setLoading(false);
     }
   }
 
   return (
-    <AuthShell
-      title="Welcome back"
-      subtitle="Log in to access workers, machinery, and home services."
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label
-            htmlFor="login-email"
-            className="mb-1.5 block text-[13px] font-medium text-slate-700"
-          >
-            Email
-          </label>
-          <input
-            id="login-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            autoComplete="email"
-            required
-            className={INPUT_CLASS}
-          />
-        </div>
-
-        <PasswordInput
+    <AuthShell title={signIn.title}>
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        <Field
+          id="login-email"
+          label={fields.email}
+          type="email"
+          value={email}
+          onChange={setEmail}
+          error={invalid.email && errors[invalid.email]}
+          autoComplete="email"
+          maxLength={150}
+        />
+        <Field
           id="login-password"
-          label="Password"
+          label={fields.password}
+          type="password"
           value={password}
           onChange={setPassword}
+          error={invalid.password && errors[invalid.password]}
           autoComplete="current-password"
         />
-
-        <div className="flex justify-end">
-          <Link
-            href="/forgot-password"
-            className="text-xs font-medium text-emerald-700 hover:underline"
-          >
-            Forgot password?
-          </Link>
-        </div>
-
-        {error && (
-          <p
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-          >
-            {error}
-          </p>
-        )}
-
-        {session && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900"
-          >
-            <p className="font-semibold">
-              Logged in as {session.fullName} (@{session.username})
-            </p>
-            {!session.profileCompleted && (
-              <p className="mt-1 text-emerald-800">
-                Complete your profile (phone, address, NID) to unlock all marketplace features.
-              </p>
-            )}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {loading ? "Logging in..." : "Log in"}
+        <FormError message={formError && errors[formError]} />
+        <button type="submit" disabled={loading} className={PRIMARY_BUTTON}>
+          {loading ? signIn.submitting : signIn.submit}
         </button>
       </form>
 
-      <div className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-600">
-        Don&apos;t have an account?{" "}
-        <Link
-          href="/signup"
-          className="font-semibold text-emerald-700 hover:underline"
-        >
-          Create account
+      <p className="mt-5">
+        <Link href="/forgot-password" className={TEXT_LINK}>
+          {signIn.forgot}
         </Link>
-      </div>
+      </p>
+      <p className="mt-8 border-t border-ink/10 pt-6 text-ink-soft">
+        {signIn.noAccount}{" "}
+        <Link href="/signup" className={TEXT_LINK}>
+          {signIn.signUpLink}
+        </Link>
+      </p>
     </AuthShell>
   );
 }
