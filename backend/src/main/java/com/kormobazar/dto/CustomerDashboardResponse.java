@@ -1,95 +1,61 @@
 package com.kormobazar.dto;
 
-import com.kormobazar.model.UserRole;
+import com.kormobazar.dto.GigRequest.PriceUnit;
+import com.kormobazar.dto.ProfileResponse.GeoPoint;
+import com.kormobazar.dto.WorkerResponses.Category;
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Aggregated payload for the customer dashboard view. */
-public record CustomerDashboardResponse(
-        ProfileSummary profile,
-        DashboardStats stats,
-        List<CustomerBookingSummary> recentBookings,
-        MarketplacePreview marketplacePreview
-) {
+/**
+ * What every customer screen needs: who is signed in and the kinds of work to choose from.
+ *
+ * @param advanceAmount taka that confirms a booking for a later day
+ */
+public record CustomerDashboardResponse(ProfileSummary profile, List<Category> categories, int advanceAmount) {
 
     public record ChecklistItem(String key, int weight, boolean completed) {}
 
+    /** @param location the saved home location, null until the customer sets it in the profile */
     public record ProfileSummary(
-            Long id,
             String fullName,
-            String username,
-            String email,
             String phone,
-            String address,
             String profileImageUrl,
-            UserRole role,
-            boolean profileCompleted,
-            int completionPercentage,
-            List<ChecklistItem> checklist
+            String address,
+            GeoPoint location
     ) {}
 
-    public record DashboardStats(
-            long activeBookingsCount,
-            long completedJobsCount,
-            long totalPostsCount,
-            BigDecimal escrowHeldAmount,
-            long unreadNotificationsCount,
-            long availableWorkersCount,
-            long availableMachinesCount,
-            long availableServicesCount
-    ) {}
-
-    public record CustomerBookingSummary(
+    /** @param distanceKm from a rounded worker location, null when one of the two locations is missing */
+    public record GigCard(
             Long id,
-            String bookingType,
-            String jobAddress,
-            String notes,
-            BigDecimal totalAmount,
-            String status,
-            OffsetDateTime startAt,
-            OffsetDateTime endAt,
-            OffsetDateTime createdAt
+            Long workerId,
+            String workerName,
+            String workerImageUrl,
+            boolean online,
+            Category category,
+            String title,
+            String description,
+            BigDecimal price,
+            PriceUnit priceUnit,
+            Double distanceKm,
+            double averageRating,
+            int totalReviews
     ) {}
 
-    public record MarketplaceWorkerItem(
+    public record GigPage(List<GigCard> items, boolean hasMore) {}
+
+    /** The point is rounded, so the map never shows where a worker exactly is. */
+    public record MapWorker(
             Long workerId,
             String fullName,
-            String address,
-            String skills,
+            String profileImageUrl,
+            List<Category> skills,
             BigDecimal expectedDailyWage,
             int experienceYears,
-            BigDecimal serviceRadiusKm,
-            String availabilityStatus,
-            boolean nidVerified
+            boolean online,
+            double distanceKm,
+            double latitude,
+            double longitude
     ) {}
 
-    public record MarketplaceMachineItem(
-            Long id,
-            String name,
-            String categoryName,
-            String ownerName,
-            BigDecimal hourlyRate,
-            BigDecimal dailyRate,
-            BigDecimal weeklyRate,
-            boolean operatorIncluded,
-            boolean deliveryAvailable,
-            String status
-    ) {}
-
-    public record MarketplaceServiceItem(
-            Long id,
-            String title,
-            String categoryName,
-            String providerName,
-            BigDecimal basePrice,
-            String priceUnit,
-            String availabilityStatus
-    ) {}
-
-    public record MarketplacePreview(
-            List<MarketplaceWorkerItem> workers,
-            List<MarketplaceMachineItem> machines,
-            List<MarketplaceServiceItem> services
-    ) {}
+    public record WorkerMap(GeoPoint center, List<MapWorker> workers) {}
 }

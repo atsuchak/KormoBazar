@@ -11,9 +11,7 @@ import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.repository.ProfileRepository;
 import com.kormobazar.repository.UserRepository;
-import java.security.SecureRandom;
 import java.time.OffsetDateTime;
-import java.util.Base64;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,20 +21,22 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProfileService {
 
     private static final int TOKEN_TTL_HOURS = 24;
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
     private final ProfileRepository profileRepository;
     private final ResendEmailService resendEmailService;
+    private final PayoutService payouts;
 
     public ProfileService(
             UserRepository userRepository,
             ProfileRepository profileRepository,
-            ResendEmailService resendEmailService
+            ResendEmailService resendEmailService,
+            PayoutService payouts
     ) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.resendEmailService = resendEmailService;
+        this.payouts = payouts;
     }
 
     @Transactional(readOnly = true)
@@ -55,6 +55,10 @@ public class ProfileService {
             throw new ApiException(HttpStatus.CONFLICT, "This phone number is already linked to another account");
         }
         user.setPhone(normalizedPhone);
+        user.setBkashNumber(normalizePhone(request.bkashNumber()));
+        if (user.getBkashNumber() != null) {
+            payouts.sendWaiting(userId, user.getBkashNumber());
+        }
 
         User saved = userRepository.save(user);
         return toProfileResponse(saved);
@@ -98,7 +102,7 @@ public class ProfileService {
             return new MessageResponse("Your email is already verified.");
         }
 
-        String token = generateSecureToken();
+        String token = TokenService.generateSecureToken();
         OffsetDateTime expiresAt = OffsetDateTime.now().plusHours(TOKEN_TTL_HOURS);
         profileRepository.replaceEmailVerificationToken(userId, token, expiresAt);
         resendEmailService.sendEmailVerificationLink(user.getEmail(), user.getFullName(), token);
@@ -148,6 +152,7 @@ public class ProfileService {
                 user.getUsername(),
                 user.getEmail(),
                 user.getPhone(),
+                user.getBkashNumber(),
                 user.getAddress(),
                 user.getProfileImageUrl(),
                 user.getRole(),
@@ -175,11 +180,5 @@ public class ProfileService {
         }
         String compact = rawPhone.trim().replaceAll("[\\s-]+", "");
         return compact.isEmpty() ? null : compact;
-    }
-
-    private static String generateSecureToken() {
-        byte[] bytes = new byte[32];
-        SECURE_RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

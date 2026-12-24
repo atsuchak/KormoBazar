@@ -11,6 +11,7 @@ public record ProfileResponse(
         String username,
         String email,
         String phone,
+        String bkashNumber,
         String address,
         String profileImageUrl,
         UserRole role,

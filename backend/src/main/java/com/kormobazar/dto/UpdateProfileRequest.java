@@ -15,5 +15,8 @@ public record UpdateProfileRequest(
                 regexp = "^$|^[+]?[0-9\\s-]{7,20}$",
                 message = "Please enter a valid phone number"
         )
-        String phone
+        String phone,
+
+        @Pattern(regexp = "^$|^01[3-9][0-9]{8}$", message = "Please enter a valid bKash number")
+        String bkashNumber
 ) {}

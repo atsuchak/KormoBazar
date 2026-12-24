@@ -2,8 +2,12 @@ package com.kormobazar.service;
 
 import com.kormobazar.dto.MarketplaceResponse;
 import com.kormobazar.dto.WorkerProfileResponse;
+import com.kormobazar.dto.WorkerProfileResponse.BusyTime;
+import com.kormobazar.dto.WorkerResponses.Gig;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.repository.MarketplaceRepository;
+import com.kormobazar.repository.WorkerRepository;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +19,11 @@ public class MarketplaceService {
     private static final int DEFAULT_LIMIT = 50;
 
     private final MarketplaceRepository marketplaceRepository;
+    private final WorkerRepository workerRepository;
 
-    public MarketplaceService(MarketplaceRepository marketplaceRepository) {
+    public MarketplaceService(MarketplaceRepository marketplaceRepository, WorkerRepository workerRepository) {
         this.marketplaceRepository = marketplaceRepository;
+        this.workerRepository = workerRepository;
     }
 
     @Transactional(readOnly = true)
@@ -29,9 +35,14 @@ public class MarketplaceService {
         );
     }
 
+    public List<BusyTime> getBusyTimes(Long workerId) {
+        return marketplaceRepository.findBusyTimes(workerId);
+    }
+
     @Transactional(readOnly = true)
     public WorkerProfileResponse getWorkerProfile(Long workerId) {
-        return marketplaceRepository.findWorkerProfile(workerId)
+        return marketplaceRepository.findWorkerProfile(
+                        workerId, workerRepository.findGigs(workerId).stream().filter(Gig::active).toList())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Worker profile not found."));
     }
 }
