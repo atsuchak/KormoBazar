@@ -28,6 +28,7 @@ public record CustomerDashboardResponse(ProfileSummary profile, List<Category> c
     public record GigCard(
             Long id,
             Long workerId,
+            String username,
             String workerName,
             String workerImageUrl,
             boolean online,
@@ -43,15 +44,15 @@ public record CustomerDashboardResponse(ProfileSummary profile, List<Category> c
 
     public record GigPage(List<GigCard> items, boolean hasMore) {}
 
-    /** The point is rounded, so the map never shows where a worker exactly is. */
+    /** Someone who is online now. The point is rounded, so the map never shows where a worker exactly is. */
     public record MapWorker(
             Long workerId,
+            String username,
             String fullName,
             String profileImageUrl,
             List<Category> skills,
             BigDecimal expectedDailyWage,
             int experienceYears,
-            boolean online,
             double distanceKm,
             double latitude,
             double longitude

@@ -33,11 +33,9 @@ public class MarketplaceController {
         return ResponseEntity.ok(marketplaceService.getMarketplace(q));
     }
 
-    @GetMapping("/workers/{workerId}")
-    public ResponseEntity<WorkerProfileResponse> getWorkerProfile(
-            @PathVariable @Positive Long workerId
-    ) {
-        return ResponseEntity.ok(marketplaceService.getWorkerProfile(workerId));
+    @GetMapping("/workers/{username}")
+    public ResponseEntity<WorkerProfileResponse> getWorkerProfile(@PathVariable String username) {
+        return ResponseEntity.ok(marketplaceService.getWorkerProfile(username));
     }
 
     @GetMapping("/workers/{workerId}/busy")
