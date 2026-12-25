@@ -5,14 +5,14 @@ import { toDateInput } from "@/lib/format";
 // A slot can be booked by someone else, or end, while the screen is open.
 const POLL_MS = 10_000;
 
-/** Taken time of a worker, kept current while the screen is visible. The backend checks again when booking. */
-export function useBusyTimes(workerId: number | undefined): BusyTime[] {
+/** Taken time of a worker, or of a machine with its own `fetchBusy`, kept current while the screen is visible. The backend checks again when booking. */
+export function useBusyTimes(id: number | undefined, fetchBusy = fetchBusyTimes): BusyTime[] {
   const [busy, setBusy] = useState<BusyTime[]>([]);
 
   useEffect(() => {
-    if (workerId === undefined) return;
+    if (id === undefined) return;
     const load = () => {
-      if (document.visibilityState === "visible") fetchBusyTimes(workerId).then(setBusy, () => undefined);
+      if (document.visibilityState === "visible") fetchBusy(id).then(setBusy, () => undefined);
     };
     load();
     document.addEventListener("visibilitychange", load);
@@ -21,7 +21,7 @@ export function useBusyTimes(workerId: number | undefined): BusyTime[] {
       document.removeEventListener("visibilitychange", load);
       clearInterval(timer);
     };
-  }, [workerId]);
+  }, [id, fetchBusy]);
 
   return busy;
 }

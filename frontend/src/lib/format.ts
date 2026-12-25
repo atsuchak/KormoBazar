@@ -46,6 +46,20 @@ export function toDateInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Every full hour of a day that is still ahead. */
+export function hoursOf(day: string, after: string): string[] {
+  const midnight = new Date(`${day}T00:00`);
+  return Array.from({ length: 24 }, (_, hour) =>
+    new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate(), hour).toISOString()
+  ).filter((iso) => iso > after);
+}
+
+export function dayAfter(day: string): string {
+  const date = new Date(`${day}T00:00`);
+  date.setDate(date.getDate() + 1);
+  return toDateInput(date);
+}
+
 /** Bookings can be made this far ahead. */
 export function lastBookingDay(): string {
   const date = new Date();
@@ -106,3 +120,13 @@ export function formatWhen(startIso: string, endIso: string, lang: Language): st
   const endText = `${sameDay ? "" : `${formatDay(end, lang)}, `}${formatTime(end, lang)}`;
   return `${formatDay(start, lang)}, ${formatTime(start, lang)} ${lang === "bn" ? "থেকে" : "to"} ${endText}`;
 }
+
+/** "আজ থেকে ২৮ ডিসেম্বর" for whole days. The end is the midnight after the last day. */
+export function formatDays(startIso: string, endIso: string, lang: Language): string {
+  const start = formatDay(new Date(startIso), lang);
+  const last = formatDay(new Date(Date.parse(endIso) - 1), lang);
+  return start === last ? start : `${start} ${lang === "bn" ? "থেকে" : "to"} ${last}`;
+}
+
+/** The same rule as in the backend. */
+export const isUsername = (value: string) => /^(?=.*[a-z])[a-z0-9][a-z0-9._]{2,29}$/.test(value);

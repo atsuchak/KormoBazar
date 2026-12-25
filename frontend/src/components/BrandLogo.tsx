@@ -1,5 +1,5 @@
 /** KormoBazar mark: a K made of two parts held by a dovetail joint. Keep app/icon.svg and app/favicon.ico in step. */
-function BrandIcon({ className }: { className: string }) {
+export function BrandIcon({ className }: { className: string }) {
   return (
     <svg viewBox="0 0 40 40" aria-hidden="true" className={className}>
       <path fill="#006045" d="M3 3H17V14L9.5 10.5V29.5L17 26V37H3Z" />

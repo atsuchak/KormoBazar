@@ -7,9 +7,11 @@ import com.kormobazar.dto.ProfileResponse;
 import com.kormobazar.dto.UpdateAvatarRequest;
 import com.kormobazar.dto.UpdateProfileRequest;
 import com.kormobazar.dto.VerifyLocationRequest;
+import com.kormobazar.service.AccountService;
 import com.kormobazar.service.ProfileService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -24,9 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileController {
 
     private final ProfileService profileService;
+    private final AccountService accountService;
 
-    public ProfileController(ProfileService profileService) {
+    public ProfileController(ProfileService profileService, AccountService accountService) {
         this.profileService = profileService;
+        this.accountService = accountService;
     }
 
     @GetMapping
@@ -40,6 +44,13 @@ public class ProfileController {
             @Valid @RequestBody UpdateProfileRequest request
     ) {
         return ResponseEntity.ok(profileService.updateProfile(userId, request));
+    }
+
+    /** Cannot be undone. */
+    @DeleteMapping
+    public MessageResponse deleteAccount(@CurrentUserId Long userId) {
+        accountService.delete(userId);
+        return new MessageResponse("Your account has been deleted.");
     }
 
     @PutMapping("/avatar")
