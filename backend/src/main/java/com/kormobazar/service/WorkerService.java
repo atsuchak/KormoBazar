@@ -119,10 +119,11 @@ public class WorkerService {
     }
 
     @Transactional(readOnly = true)
-    public JobPage getJobs(Long workerId, int page) {
+    public JobPage getJobs(Long workerId, Long categoryId, boolean hideApplied, int page) {
         requireWorker(workerId);
         // One extra row tells whether there is a next page.
-        List<JobItem> rows = workerRepository.findJobs(workerId, PAGE_SIZE + 1, page * PAGE_SIZE);
+        List<JobItem> rows = workerRepository.findJobs(
+                workerId, categoryId, hideApplied, PAGE_SIZE + 1, page * PAGE_SIZE);
         return new JobPage(rows.stream().limit(PAGE_SIZE).toList(), rows.size() > PAGE_SIZE);
     }
 
@@ -199,6 +200,16 @@ public class WorkerService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown kind of work");
         }
         return findGig(workerId, gigId);
+    }
+
+    /** Returns what is left. Bookings made from the service stay, they keep their own price and kind of work. */
+    @Transactional
+    public List<Gig> deleteGig(Long workerId, Long gigId) {
+        requireWorker(workerId);
+        if (!workerRepository.deleteGig(workerId, gigId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Service not found");
+        }
+        return workerRepository.findGigs(workerId);
     }
 
     private Gig findGig(Long workerId, Long gigId) {

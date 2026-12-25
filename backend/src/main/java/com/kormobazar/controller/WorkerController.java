@@ -4,6 +4,7 @@ import com.kormobazar.config.CurrentUserId;
 import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.GigRequest;
 import com.kormobazar.dto.StartRequest;
+import com.kormobazar.dto.WorkerLocation;
 import com.kormobazar.dto.PresenceRequest;
 import com.kormobazar.dto.UpdateWorkerRequest;
 import com.kormobazar.dto.WorkerResponses.Account;
@@ -16,12 +17,14 @@ import com.kormobazar.dto.WorkerResponses.Overview;
 import com.kormobazar.dto.WorkerResponses.WorkList;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.service.WorkRequestService;
+import com.kormobazar.service.WorkerLocationService;
 import com.kormobazar.service.WorkerService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,10 +44,16 @@ public class WorkerController {
 
     private final WorkerService workerService;
     private final WorkRequestService workRequestService;
+    private final WorkerLocationService workerLocationService;
 
-    public WorkerController(WorkerService workerService, WorkRequestService workRequestService) {
+    public WorkerController(
+            WorkerService workerService,
+            WorkRequestService workRequestService,
+            WorkerLocationService workerLocationService
+    ) {
         this.workerService = workerService;
         this.workRequestService = workRequestService;
+        this.workerLocationService = workerLocationService;
     }
 
     @GetMapping("/home")
@@ -72,6 +81,13 @@ public class WorkerController {
     @GetMapping("/bookings/{id}")
     public BookingDetails getBooking(@CurrentUserId Long userId, @PathVariable Long id) {
         return workerService.getBooking(userId, id);
+    }
+
+    /** Sent every few seconds on the way, so the customer sees the worker coming. */
+    @PostMapping("/bookings/{id}/location")
+    public WorkerLocation shareLocation(
+            @CurrentUserId Long userId, @PathVariable Long id, @Valid @RequestBody StartRequest request) {
+        return workerLocationService.share(userId, id, request);
     }
 
     /** Says that the worker is there and starts now. */
@@ -127,8 +143,13 @@ public class WorkerController {
     }
 
     @GetMapping("/jobs")
-    public JobPage getJobs(@CurrentUserId Long userId, @RequestParam(defaultValue = "0") int page) {
-        return workerService.getJobs(userId, Math.clamp(page, 0, MAX_PAGE));
+    public JobPage getJobs(
+            @CurrentUserId Long userId,
+            @RequestParam(required = false) Long category,
+            @RequestParam(defaultValue = "false") boolean hideApplied,
+            @RequestParam(defaultValue = "0") int page
+    ) {
+        return workerService.getJobs(userId, category, hideApplied, Math.clamp(page, 0, MAX_PAGE));
     }
 
     /** Without a point, the worker's online or saved location is the center. */
@@ -160,6 +181,11 @@ public class WorkerController {
     @PutMapping("/gigs/{id}")
     public Gig updateGig(@CurrentUserId Long userId, @PathVariable Long id, @Valid @RequestBody GigRequest request) {
         return workerService.updateGig(userId, id, request);
+    }
+
+    @DeleteMapping("/gigs/{id}")
+    public List<Gig> deleteGig(@CurrentUserId Long userId, @PathVariable Long id) {
+        return workerService.deleteGig(userId, id);
     }
 
     @PostMapping("/jobs/{id}/apply")
