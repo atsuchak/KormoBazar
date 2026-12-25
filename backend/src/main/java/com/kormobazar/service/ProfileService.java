@@ -12,6 +12,7 @@ import com.kormobazar.model.User;
 import com.kormobazar.repository.ProfileRepository;
 import com.kormobazar.repository.UserRepository;
 import java.time.OffsetDateTime;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +54,20 @@ public class ProfileService {
         String normalizedPhone = normalizePhone(request.phone());
         if (normalizedPhone != null && userRepository.existsByPhoneAndIdNot(normalizedPhone, userId)) {
             throw new ApiException(HttpStatus.CONFLICT, "This phone number is already linked to another account");
+        }
+        String username = request.username();
+        if (username != null && !username.equalsIgnoreCase(user.getUsername())
+                && userRepository.existsByUsernameIgnoreCase(username)) {
+            throw usernameTaken();
+        }
+        if (username != null) {
+            user.setUsername(username);
+            try {
+                userRepository.flush();
+            } catch (DataIntegrityViolationException ex) {
+                // Two people can pick the same one at the same moment.
+                throw usernameTaken();
+            }
         }
         user.setPhone(normalizedPhone);
         user.setBkashNumber(normalizePhone(request.bkashNumber()));
@@ -172,6 +187,11 @@ public class ProfileService {
                 || value.startsWith("data:image/png;base64,")
                 || value.startsWith("data:image/webp;base64,")
                 || value.startsWith("https://");
+    }
+
+    /** Its own status, since a taken phone number is a conflict too. */
+    private static ApiException usernameTaken() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "This username is taken");
     }
 
     private static String normalizePhone(String rawPhone) {

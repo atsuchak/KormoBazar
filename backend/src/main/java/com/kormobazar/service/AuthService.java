@@ -3,6 +3,7 @@ package com.kormobazar.service;
 import com.kormobazar.dto.AuthResponse;
 import com.kormobazar.dto.LoginRequest;
 import com.kormobazar.dto.SignupRequest;
+import com.kormobazar.dto.UpdateProfileRequest;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.repository.RefreshTokenRepository;
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -56,7 +58,7 @@ public class AuthService {
 
         User user = new User();
         user.setFullName(request.fullName().trim());
-        user.setUsername(generateUsername());
+        user.setUsername(defaultUsername(normalizedEmail));
         user.setEmail(normalizedEmail);
         user.setPasswordHash(passwordHasher.hash(request.password()));
         user.setRole(request.role());
@@ -66,7 +68,10 @@ public class AuthService {
         try {
             saved = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
-            // Two signups with the same email can both pass the check above.
+            // Two signups at once can both pass the checks above.
+            if (String.valueOf(ex.getMostSpecificCause().getMessage()).contains("(username)")) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Please try again");
+            }
             throw emailTaken();
         }
         return AuthResponse.from(saved, "Account created successfully. Complete your profile to unlock all features.");
@@ -116,7 +121,22 @@ public class AuthService {
         loginAttemptLimiter.reset(user.getEmail());
     }
 
-    private static String generateUsername() {
+    /** The part before the "@", with a number behind it when someone has it already. */
+    private String defaultUsername(String email) {
+        String name = email.substring(0, email.indexOf('@')).replaceAll("[^a-z0-9._]", "_").replaceFirst("^[._]+", "");
+        name = name.substring(0, Math.min(name.length(), 25));
+        if (name.matches(UpdateProfileRequest.USERNAME)) {
+            if (!userRepository.existsByUsernameIgnoreCase(name)) {
+                return name;
+            }
+            for (int attempt = 0; attempt < 5; attempt++) {
+                String numbered = name + ThreadLocalRandom.current().nextInt(1000, 100_000);
+                if (!userRepository.existsByUsernameIgnoreCase(numbered)) {
+                    return numbered;
+                }
+            }
+        }
+        // Too short, or a phone number, which must not show in links.
         return "user_" + UUID.randomUUID().toString().substring(24);
     }
 

@@ -21,6 +21,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -55,10 +56,26 @@ class AuthServiceTest {
         AuthResponse response = authService.signup(request);
 
         assertEquals(10L, response.id());
-        assertTrue(response.username().matches("user_[0-9a-f]{12}"));
+        assertEquals("karim", response.username());
         assertEquals("karim@example.com", response.email());
         assertEquals(UserRole.WORKER, response.role());
         assertFalse(response.profileCompleted());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "karim@example.com, karim[0-9]{4}[0-9]?", // taken
+            "Rahim.Mia+work@example.com, rahim.mia_work",
+            "_nur-a@example.com, nur_a",
+            "01711000000@example.com, user_[0-9a-f]{12}",
+            "ab@example.com, user_[0-9a-f]{12}"
+    })
+    void defaultUsernameComesFromTheEmail(String email, String expected) {
+        when(userRepository.existsByUsernameIgnoreCase("karim")).thenReturn(true);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String username = authService.signup(new SignupRequest("Karim", email, "pass1234", UserRole.WORKER)).username();
+        assertTrue(username.matches(expected), username);
     }
 
     @ParameterizedTest

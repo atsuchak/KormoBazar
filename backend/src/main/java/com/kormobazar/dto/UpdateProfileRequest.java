@@ -18,5 +18,12 @@ public record UpdateProfileRequest(
         String phone,
 
         @Pattern(regexp = "^$|^01[3-9][0-9]{8}$", message = "Please enter a valid bKash number")
-        String bkashNumber
-) {}
+        String bkashNumber,
+
+        /** Null keeps the current one. */
+        @Pattern(regexp = UpdateProfileRequest.USERNAME, message = "Please enter a valid username")
+        String username
+) {
+    /** Goes into links. Has a letter, so it cannot be a phone number, and no "-", which deleted accounts use. */
+    public static final String USERNAME = "^(?=.*[a-z])[a-z0-9][a-z0-9._]{2,29}$";
+}
