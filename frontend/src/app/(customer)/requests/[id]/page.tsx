@@ -13,11 +13,13 @@ import { RefundSplit } from "@/components/customer/RefundSplit";
 import { RequestSlip } from "@/components/customer/RequestSlip";
 import { SearchClock } from "@/components/customer/SearchClock";
 import { WorkerOnMap } from "@/components/customer/WorkerOnMap";
+import { AdminHelp, isWithAdmin } from "@/components/shared/AdminHelp";
 import { BillRows } from "@/components/shared/BillRows";
 import { CancelReasons, CUSTOMER_REASONS, SEARCH_REASONS } from "@/components/shared/CancelReasons";
 import { Icon } from "@/components/worker/icons";
 import { useSecondsUntil } from "@/components/worker/WorkerProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
+import { caseContent } from "@/data/caseContent";
 import { chatContent } from "@/data/chatContent";
 import { customerContent } from "@/data/customerContent";
 import {
@@ -88,6 +90,7 @@ export default function CustomerRequestPage() {
 function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt: number }) {
   const [lang] = useLanguage();
   const copy = customerContent[lang].status;
+  const help = caseContent[lang].help;
   const { home, refresh } = useCustomer();
   const { reload: reloadNews } = useNotifications();
   const [asking, setAsking] = useState<"cancel" | "complete" | "noShow" | null>(null);
@@ -103,11 +106,13 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
   const paid = useSearchParams().get("payment");
   const result = paid && copy.payResult[paid];
   const over = status === "CONFIRMED" && isPast(request.endAt);
-  const submitted = status === "CONFIRMED" && request.completionBy === "WORKER";
+  const withAdmin = isWithAdmin(request.help);
+  const submitted = status === "CONFIRMED" && !withAdmin && request.completionBy === "WORKER";
   const waiting = status === "CONFIRMED" && request.completionBy === "CUSTOMER";
   const byWorker = status === "CANCELLED" && request.cancelledBy === "WORKER";
   const noShow = status === "CANCELLED" && request.cancelledBy === "NO_SHOW";
-  const canComplete = status === "CONFIRMED" && !request.completionBy && (request.startedAt !== null || isPast(request.startAt));
+  const byAdmin = status === "CANCELLED" && request.cancelledBy === "ADMIN";
+  const canComplete = status === "CONFIRMED" && !withAdmin && !request.completionBy && (request.startedAt !== null || isPast(request.startAt));
   const working = status === "CONFIRMED" && !over && request.startedAt !== null;
 
   // The button for a worker who did not come appears with time, without any news from the server.
@@ -147,10 +152,10 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
     HELD: copy.held(name),
     AWAITING_PAYMENT: request.autoAccepted ? copy.payFirst(advance) : copy.held(name),
     DECLINED: copy.declined(name),
-    CONFIRMED: submitted ? copy.submitted(name) : waiting ? copy.waiting : over ? copy.over : working ? copy.working : copy.confirmed,
+    CONFIRMED: withAdmin ? help.looking : submitted ? copy.submitted(name) : waiting ? copy.waiting : over ? copy.over : working ? copy.working : copy.confirmed,
     COMPLETED: copy.completed,
     EXPIRED: worker ? missed : copy.nobody,
-    CANCELLED: noShow ? copy.noShowDone(name) : byWorker ? copy.workerCancelled(name) : copy.cancelled,
+    CANCELLED: noShow ? copy.noShowDone(name) : byWorker ? copy.workerCancelled(name) : byAdmin ? help.cancelled : copy.cancelled,
   }[status];
 
   const explanation = {
@@ -162,10 +167,10 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
     HELD: copy.heldNote,
     AWAITING_PAYMENT: copy.payNote(advance),
     DECLINED: copy.declinedNote,
-    CONFIRMED: submitted ? copy.submittedNote : waiting ? copy.waitingNote : over ? copy.overNote : working ? copy.workingSince(formatMoment(request.startedAt!, lang)) : copy.confirmedNote,
+    CONFIRMED: withAdmin ? null : submitted ? copy.submittedNote : waiting ? copy.waitingNote : over ? copy.overNote : working ? copy.workingSince(formatMoment(request.startedAt!, lang)) : copy.confirmedNote,
     COMPLETED: null,
     EXPIRED: worker ? missedNote : copy.nobodyNote,
-    CANCELLED: noShow ? copy.noShowDoneNote : byWorker ? copy.workerCancelledNote : null,
+    CANCELLED: noShow ? copy.noShowDoneNote : byWorker ? copy.workerCancelledNote : byAdmin ? help.cancelledNote : null,
   }[status];
 
   return (
@@ -178,7 +183,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
         {explanation && <p className="mt-1 text-base leading-6 text-ink-soft">{explanation}</p>}
       </div>
 
-      {status === "CONFIRMED" && !request.bill && (
+      {status === "CONFIRMED" && !request.bill && !withAdmin && (
         <p className="mt-1 text-base leading-6 text-ink-soft">
           {copy.extraNote(formatMoney(request.extraHourlyRate, lang))}
         </p>
@@ -272,6 +277,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
             {copy.again}
           </Link>
         )}
+        <AdminHelp requestId={id} help={request.help} onSent={refresh} />
         {request.canReportNoShow &&
           (asking === "noShow" ? (
             <div role="group" aria-label={copy.noShowAsk(name)} className="mt-3">

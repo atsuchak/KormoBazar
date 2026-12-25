@@ -181,7 +181,7 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
                 }
                 className="absolute right-3 top-3 h-5 w-5 accent-emerald-700"
               />
-              <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-800" />
+              <TradeIcon trade={category.icon} className="h-8 w-8 text-emerald-800" />
               <span className="text-base font-medium leading-6">{categoryName(category, lang)}</span>
             </label>
           ))}

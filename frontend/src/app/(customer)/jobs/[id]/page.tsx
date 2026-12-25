@@ -12,7 +12,9 @@ import { isOngoingJob, jobStatus } from "@/components/customer/JobRow";
 import { JobTimeForm } from "@/components/customer/JobTime";
 import { RequestSlip } from "@/components/customer/RequestSlip";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { HiddenNote } from "@/components/shared/HiddenNote";
 import { LoadState } from "@/components/worker/WorkerShell";
+import { caseContent } from "@/data/caseContent";
 import { customerContent } from "@/data/customerContent";
 import {
   answerApplication,
@@ -97,6 +99,11 @@ function JobPostView({ id }: { id: number }) {
           {status}
           {active && ` · ${copy.left(formatNumber(job.workersLeft, lang), formatNumber(job.workersNeeded, lang))}`}
         </p>
+        {job.hiddenReason && (
+          <div className="mt-4">
+            <HiddenNote reason={job.hiddenReason} extra={caseContent[lang].hidden.job} />
+          </div>
+        )}
         {active && advance && home && (
           <p className="mt-4 rounded-xl bg-amber-100 px-4 py-3 text-base leading-6 text-amber-950">
             {copy.advance(formatMoney(home.advanceAmount, lang))}
@@ -108,7 +115,7 @@ function JobPostView({ id }: { id: number }) {
           </div>
         )}
 
-        {job.status === "UNFILLED" && (
+        {job.status === "UNFILLED" && !job.hiddenReason && (
           <section className="mt-4 rounded-2xl border border-ink/10 bg-white p-5">
             <h2 className="mb-1 text-xl font-medium leading-8">{copy.unfilledTitle}</h2>
             <JobTimeForm job={job} />
@@ -127,7 +134,7 @@ function JobPostView({ id }: { id: number }) {
               <ApplicantRow
                 key={applicant.applicationId}
                 applicant={applicant}
-                canAnswer={active}
+                canAnswer={active && !job.hiddenReason}
                 busy={busy}
                 onAnswer={(answer) => void run(() => answerApplication(id, applicant.applicationId, answer))}
               />

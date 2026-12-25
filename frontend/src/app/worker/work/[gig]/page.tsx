@@ -123,7 +123,7 @@ function GigForm({ account, gig }: { account: WorkerAccount; gig?: Gig }) {
                 onChange={() => setCategoryId(category.id)}
                 className="sr-only"
               />
-              <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-800" />
+              <TradeIcon trade={category.icon} className="h-8 w-8 text-emerald-800" />
               <span className="text-base font-medium leading-6">{categoryName(category, lang)}</span>
             </label>
           ))}

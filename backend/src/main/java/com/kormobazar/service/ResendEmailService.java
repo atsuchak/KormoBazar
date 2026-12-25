@@ -106,6 +106,15 @@ public class ResendEmailService {
                 "/forgot-password?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8));
     }
 
+    /** English, like the admin panel. In the background for the same reason. */
+    @Async
+    public void sendAdminCode(String recipientEmail, String code, long validMinutes) {
+        requireConfigured();
+        String text = "Your code for the KormoBazar admin panel is %s. It works once, for %d minutes. "
+                .formatted(code, validMinutes) + "If you did not ask for it, ignore this email.";
+        send(recipientEmail, code + " is your KormoBazar admin code", "<p>" + text + "</p>", text);
+    }
+
     /** After the advance of a booking for a later day is paid. */
     public void sendAdvanceBooked(Receipt receipt, boolean toCustomer) {
         Map<String, String> rows = new LinkedHashMap<>();

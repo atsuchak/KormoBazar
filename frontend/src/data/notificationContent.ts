@@ -31,6 +31,7 @@ const bn = {
     WORKER_ACCEPTED: (name) => `${name} রাজি হয়েছেন। এখন কাজ পাকা করুন।`,
     WORKER_BOOKED: (name) => `${name} রাজি হয়েছেন, কাজ পাকা`,
     PAYMENT_REVIEW: (amount) => `${formatMoney(Number(amount), "bn")} পেয়েছি, কিন্তু বুকিং পাকা হয়নি। আমরা দেখে জানাব।`,
+    PAYMENT_CLOSED: (amount) => `আপনার ${formatMoney(Number(amount), "bn")} এর পেমেন্ট দেখা হয়েছে। এটি সঠিক ছিল না, তাই বুকিংয়ে ধরা হয়নি।`,
     PAYMENT_NEEDED: (name) => `${name} রাজি হয়েছেন। বুকিংয়ের টাকা দিলে কাজ পাকা হবে।`,
     WORKER_DECLINED: (name) => `${name} এই কাজটি নিতে পারছেন না`,
     WORKER_SILENT: (name) => `${name} উত্তর দেননি, বুকিং শেষ হয়ে গেছে`,
@@ -58,6 +59,16 @@ const bn = {
     RENT_COMPLETED: (machine) => `ভাড়া শেষ হয়েছে: ${machine}। রেটিং দিন।`,
     RENT_OVERDUE: (machine) => `ফেরত দেওয়ার সময় পার হয়েছে: ${machine}। দেরির খরচ যোগ হচ্ছে।`,
     RENT_NO_SHOW: (machine) => `আপনি আসেননি বলে ভাড়া বাতিল হয়েছে: ${machine}`,
+    ACCOUNT_WARNING: (reason) => `কর্মবাজার থেকে সতর্কতা: ${reason}`,
+    ACCOUNT_SUSPENDED: (reason) => `আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। কারণ: ${reason}`,
+    SUSPENSION_ENDED: (reason) => `আপনার অ্যাকাউন্ট আবার চালু হয়েছে: ${reason}`,
+    REPORT_CLOSED: () => "আপনার রিপোর্ট দেখা হয়েছে। জানানোর জন্য ধন্যবাদ।",
+    CONTENT_HIDDEN: (subject) => `আপনার দেওয়া একটি বিষয় লুকানো হয়েছে। ${subject}`,
+    CONTENT_SHOWN: (subject) => `লুকানো বিষয়টি আবার সবাই দেখতে পাবে। ${subject}`,
+    DISPUTE_OPENED: (name) => `${name} কর্মবাজারের সাহায্য চেয়েছেন। আপনার কথাও লিখুন।`,
+    DISPUTE_DECIDED: (reason) => `কর্মবাজার কাজের বিষয়ে সিদ্ধান্ত দিয়েছে। কারণ: ${reason}`,
+    APPEAL_ACCEPTED: (reason) => `আপনার কথা মেনে নেওয়া হয়েছে, না আসার হিসাব বাদ গেছে। কারণ: ${reason}`,
+    APPEAL_REJECTED: (reason) => `আপনার কথা মেনে নেওয়া হয়নি, না আসার হিসাব থাকছে। কারণ: ${reason}`,
   } as Record<AppNotification["type"], (subject: string) => string>,
 };
 
@@ -91,6 +102,8 @@ const en: typeof bn = {
     WORKER_BOOKED: (name) => `${name} agreed, the work is confirmed`,
     PAYMENT_REVIEW: (amount) =>
       `We received ${formatMoney(Number(amount), "en")}, but the booking was not confirmed. We are checking it.`,
+    PAYMENT_CLOSED: (amount) =>
+      `We checked your payment of ${formatMoney(Number(amount), "en")}. It was not valid and does not count for the booking.`,
     PAYMENT_NEEDED: (name) => `${name} accepted. The booking payment confirms the work.`,
     WORKER_DECLINED: (name) => `${name} cannot take this work`,
     WORKER_SILENT: (name) => `${name} did not answer, the booking has ended`,
@@ -118,6 +131,16 @@ const en: typeof bn = {
     RENT_COMPLETED: (machine) => `Rental completed: ${machine}. Please rate it.`,
     RENT_OVERDUE: (machine) => `The machine should be back by now: ${machine}. The late fee is growing.`,
     RENT_NO_SHOW: (machine) => `The rental was cancelled because you did not come: ${machine}`,
+    ACCOUNT_WARNING: (reason) => `Warning from KormoBazar: ${reason}`,
+    ACCOUNT_SUSPENDED: (reason) => `Your account is suspended. Reason: ${reason}`,
+    SUSPENSION_ENDED: (reason) => `Your account is active again: ${reason}`,
+    REPORT_CLOSED: () => "We have looked at your report. Thank you for telling us.",
+    CONTENT_HIDDEN: (subject) => `Something you posted was hidden. ${subject}`,
+    CONTENT_SHOWN: (subject) => `Something you posted is visible again. ${subject}`,
+    DISPUTE_OPENED: (name) => `${name} asked KormoBazar for help. Write your side too.`,
+    DISPUTE_DECIDED: (reason) => `KormoBazar has decided about the work. Reason: ${reason}`,
+    APPEAL_ACCEPTED: (reason) => `We agree with you, the no-show no longer counts. Reason: ${reason}`,
+    APPEAL_REJECTED: (reason) => `We did not agree with you, the no-show still counts. Reason: ${reason}`,
   },
 };
 
@@ -126,10 +149,16 @@ export const notificationContent: Record<Language, typeof bn> = { bn, en };
 /** Where a notification leads. Only customers get NEW_APPLICATION. */
 export function notificationHref({ type, linkId }: Pick<AppNotification, "type" | "linkId">, worker: boolean): string {
   if (type === "PAYOUT_WAITING") return worker ? "/worker/profile" : "/profile";
+  // A minus means a rental.
+  if (type.startsWith("APPEAL_") && linkId < 0) return `${worker ? "/worker" : ""}/rentals/${-linkId}`;
+  if (type === "MARKED_NO_SHOW" || type.startsWith("APPEAL_")) return `/worker/appeals/${linkId}`;
+  if (/^(ACCOUNT|SUSPENSION|REPORT|CONTENT)_/.test(type)) {
+    return worker ? "/worker/notifications" : "/notifications";
+  }
   if (type.startsWith("RENT_")) return `${worker ? "/worker" : ""}/rentals/${linkId}`;
   if (worker) {
     if (type === "APPLICATION_REJECTED" || type === "JOB_TIME_CHANGED") return "/worker/applications";
-    return type === "BOOKING_REQUESTED" || type === "PRICE_OFFERED" ? `/worker/bookings/${linkId}` : "/worker/history";
+    return type === "BOOKING_REQUESTED" || type === "PRICE_OFFERED" || type === "DISPUTE_OPENED" ? `/worker/bookings/${linkId}` : "/worker/history";
   }
   if (type === "WORKER_NO_SHOW") return "/marketplace?tab=labor";
   return type === "NEW_APPLICATION" ? `/jobs/${linkId}` : `/requests/${linkId}`;

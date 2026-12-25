@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PRIMARY_BUTTON } from "@/components/auth/styles";
 import { basePath, CARD, isOpenRental, MachineCard, RentalList, Screen, type RoleProps } from "@/components/machines/MachineParts";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { HiddenNote } from "@/components/shared/HiddenNote";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { machineContent } from "@/data/machineContent";
@@ -78,7 +79,8 @@ export function MyMachines({ worker }: RoleProps) {
             )}
             <ul className="flex flex-col gap-3">
               {machines.map((machine) => (
-                <li key={machine.id}>
+                <li key={machine.id} className="flex flex-col gap-2">
+                  <HiddenNote reason={machine.hiddenReason} />
                   <MachineCard machine={machine} href={`${base}/machines/${machine.id}`} />
                 </li>
               ))}

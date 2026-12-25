@@ -114,6 +114,9 @@ public class PaymentService {
         if ("NEEDS_REVIEW".equals(open.status())) {
             return Result.REVIEW;
         }
+        if ("CLOSED".equals(open.status())) {
+            return Result.FAILED;
+        }
         boolean valid = !verified.risky()
                 && "BDT".equals(verified.currency()) && verified.amount().compareTo(open.amount()) >= 0;
         // Too late, paid twice or cancelled meanwhile: the money goes back and the slot is not touched.

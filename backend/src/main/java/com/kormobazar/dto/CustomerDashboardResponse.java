@@ -10,8 +10,10 @@ import java.util.List;
  * What every customer screen needs: who is signed in and the kinds of work to choose from.
  *
  * @param advanceAmount taka that confirms a booking for a later day
+ * @param suspensionReason null unless an admin has suspended the account
  */
-public record CustomerDashboardResponse(ProfileSummary profile, List<Category> categories, int advanceAmount) {
+public record CustomerDashboardResponse(
+        ProfileSummary profile, List<Category> categories, int advanceAmount, String suspensionReason) {
 
     public record ChecklistItem(String key, int weight, boolean completed) {}
 

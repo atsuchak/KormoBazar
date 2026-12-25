@@ -39,11 +39,18 @@ public class AccountService {
         accountRepository.lock(userId);
         User user = userRepository.findById(userId).filter(User::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+        // The same email could sign up again. An admin also stands behind entries of the audit log.
+        if (user.getSuspendedAt() != null || user.getRole() == UserRole.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "This account cannot be deleted");
+        }
         if (accountRepository.hasActiveWork(userId)) {
             throw new ApiException(HttpStatus.CONFLICT, "Finish or cancel your current work first");
         }
         if (accountRepository.hasWaitingMoney(userId)) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your bKash number first, money is waiting for you");
+        }
+        if (accountRepository.hasPaymentInReview(userId)) {
+            throw new ApiException(HttpStatus.LOCKED, "One of your payments is still being checked");
         }
         if (user.getRole() == UserRole.WORKER) {
             accountRepository.findUnanswered(userId).forEach(id -> workRequestService.declineBooking(userId, id));

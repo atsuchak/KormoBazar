@@ -10,6 +10,7 @@ const bn = {
   busy: "ডিলিট হচ্ছে",
   activeWork: "আপনার একটি কাজ এখনও চলছে বা পাকা আছে। আগে কাজটি শেষ বা বাতিল করুন।",
   waitingMoney: "আপনার টাকা পাওনা আছে। আগে প্রোফাইলে বিকাশ নম্বর দিন।",
+  paymentInReview: "আপনার একটি পেমেন্ট এখনও দেখা হচ্ছে। শেষ হলে আবার চেষ্টা করুন।",
   failed: "ডিলিট হয়নি। আবার চেষ্টা করুন।",
 };
 
@@ -23,6 +24,7 @@ const en: typeof bn = {
   busy: "Deleting",
   activeWork: "You still have work that is confirmed or in progress. Finish or cancel it first.",
   waitingMoney: "Money is waiting for you. Add your bKash number in your profile first.",
+  paymentInReview: "One of your payments is still being checked. Try again when that is done.",
   failed: "Your account was not deleted. Try again.",
 };
 

@@ -1,6 +1,6 @@
 import type { GeoPoint } from "@/lib/location";
 
-export type UserRole = "CUSTOMER" | "WORKER" | "MACHINE_OWNER" | "SERVICE_PROVIDER";
+export type UserRole = "CUSTOMER" | "WORKER" | "MACHINE_OWNER" | "SERVICE_PROVIDER" | "ADMIN";
 
 export interface SignupPayload {
   fullName: string;
@@ -105,6 +105,8 @@ export interface WorkCategory {
   id: number;
   name: string;
   nameBn: string | null;
+  /** Key of the picture. Stays when an admin renames the category. */
+  icon: string;
 }
 
 export interface CustomerHome {
@@ -118,6 +120,8 @@ export interface CustomerHome {
   categories: WorkCategory[];
   /** Taka that confirms a booking for a later day. */
   advanceAmount: number;
+  /** Null unless the account is suspended. */
+  suspensionReason: string | null;
 }
 
 /** A service a worker offers, as customers see it. */
@@ -160,6 +164,8 @@ export interface JobPost {
   startAt: string;
   endAt: string;
   pendingApplications: number;
+  /** Why an admin has hidden it from others, null while it is visible. Only for its owner. */
+  hiddenReason: string | null;
 }
 
 export interface Applicant {
@@ -198,6 +204,7 @@ export interface AppNotification {
     | "WORKER_ACCEPTED"
     | "WORKER_BOOKED"
     | "PAYMENT_REVIEW"
+    | "PAYMENT_CLOSED"
     | "PAYMENT_NEEDED"
     | "WORKER_DECLINED"
     | "WORKER_SILENT"
@@ -224,8 +231,18 @@ export interface AppNotification {
     | "RENT_RETURN_REJECTED"
     | "RENT_COMPLETED"
     | "RENT_OVERDUE"
-    | "RENT_NO_SHOW";
-  /** A name, an area, a job title or an amount in taka, depending on the type. */
+    | "RENT_NO_SHOW"
+    | "ACCOUNT_WARNING"
+    | "ACCOUNT_SUSPENDED"
+    | "SUSPENSION_ENDED"
+    | "REPORT_CLOSED"
+    | "CONTENT_HIDDEN"
+    | "CONTENT_SHOWN"
+    | "DISPUTE_OPENED"
+    | "DISPUTE_DECIDED"
+    | "APPEAL_ACCEPTED"
+    | "APPEAL_REJECTED";
+  /** A name, an area, a job title, an amount in taka or the reason of an admin, depending on the type. */
   subject: string;
   linkId: number;
   read: boolean;
@@ -301,8 +318,8 @@ export interface WorkRequest {
   canReportNoShow: boolean;
   /** The customer can see where the worker is, from an hour before the booked time until the work starts. */
   onTheWay: boolean;
-  /** Only when CANCELLED. NO_SHOW: the worker did not come. */
-  cancelledBy: "CUSTOMER" | "WORKER" | "NO_SHOW" | null;
+  /** Only when CANCELLED. NO_SHOW: the worker did not come. ADMIN: decided for two sides who did not agree. */
+  cancelledBy: "CUSTOMER" | "WORKER" | "NO_SHOW" | "ADMIN" | null;
   /** A new search, because the worker of an earlier request cancelled. */
   replacement: boolean;
   /** The new search that took over from this request. */
@@ -315,6 +332,8 @@ export interface WorkRequest {
   extraHourlyRate: number;
   /** Once one side says that the work is done. */
   bill: Bill | null;
+  /** ASK: an admin can be asked to decide. ANSWER: the other side has asked. WAITING: an admin decides. */
+  help: "ASK" | "ANSWER" | "WAITING" | null;
 }
 
 export type WorkRequestPayload = Pick<
@@ -416,6 +435,7 @@ export interface WorkItem {
   startedAt: string | null;
   /** Once one side says that the work is done. */
   bill: Bill | null;
+  help: WorkRequest["help"];
 }
 
 /** A booking with its customer, for the worker to decide on. */
@@ -447,6 +467,8 @@ export interface WorkerHome {
   online: boolean;
   /** Has a phone number and at least one kind of work. */
   ready: boolean;
+  /** Null unless the account is suspended. */
+  suspensionReason: string | null;
   request: IncomingRequest | null;
   current: WorkItem | null;
 }
@@ -496,9 +518,11 @@ export interface Gig {
   priceUnit: (typeof PRICE_UNITS)[number];
   /** False when paused. Customers do not see paused gigs. */
   active: boolean;
+  /** Why an admin has hidden it from others, null while it is visible. Only for its owner. */
+  hiddenReason: string | null;
 }
 
-export type GigPayload = Omit<Gig, "id" | "category"> & { categoryId: number };
+export type GigPayload = Omit<Gig, "id" | "category" | "hiddenReason"> & { categoryId: number };
 
 export interface JobApplication {
   id: number;
@@ -543,9 +567,11 @@ export interface Machine {
   mine: boolean;
   /** Only for the owner. */
   place: (GeoPoint & { address: string }) | null;
+  /** Why an admin has hidden it from others, null while it is visible. Only for its owner. */
+  hiddenReason: string | null;
 }
 
-export type MachinePayload = Omit<Machine, "id" | "category" | "condition" | "area" | "distanceKm" | "ownerName" | "rating" | "ratings" | "mine" | "place"> &
+export type MachinePayload = Omit<Machine, "id" | "category" | "condition" | "area" | "distanceKm" | "ownerName" | "rating" | "ratings" | "mine" | "place" | "hiddenReason"> &
   GeoPoint & {
     categoryId: number;
     condition: (typeof MACHINE_CONDITIONS)[number];
@@ -671,8 +697,14 @@ export function isValidEmail(value: string): boolean {
 
 /** First screen after sign in. */
 export function homePath(role: UserRole): string {
+  if (role === "ADMIN") return "/admin";
   return role === "WORKER" ? "/worker" : "/dashboard";
 }
+
+const inAdminPanel = () => window.location.pathname.startsWith("/admin");
+
+/** Sent to the window when the server refuses something because the account is suspended. */
+export const SUSPENDED_EVENT = "kormobazar:suspended";
 
 const SESSION_STORAGE_KEY = "kormobazar_session";
 
@@ -721,7 +753,7 @@ async function requestJson<TResponse>(
 
   if (path === "/api/auth/refresh" && res.status === 401) {
     clearUserSession();
-    window.location.assign("/login");
+    window.location.assign(inAdminPanel() ? "/admin/login" : "/login");
   }
 
   const data = (await res.json().catch(() => null)) as
@@ -729,6 +761,8 @@ async function requestJson<TResponse>(
     | null;
 
   if (!res.ok) {
+    // The text of WorkRequestService.suspended() in the backend.
+    if (res.status === 403 && data?.message === "This account is suspended") window.dispatchEvent(new Event(SUSPENDED_EVENT));
     throw new ApiError(data?.message || "Request failed. Please try again.", res.status, data?.errors);
   }
 
@@ -755,6 +789,37 @@ export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
   return data.user;
 }
 
+/** Succeeds for every address, only an admin gets a code. */
+export async function requestAdminCode(email: string): Promise<void> {
+  await requestJson("/api/auth/admin/code", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function loginAdmin(email: string, code: string): Promise<AuthResponse> {
+  const data = await requestJson<{ accessToken: string; user: AuthResponse }>("/api/auth/admin/login", {
+    method: "POST",
+    body: JSON.stringify({ email, code }),
+  });
+  accessToken = data.accessToken;
+  return data.user;
+}
+
+/** Reads from the admin panel, `path` comes after /api/admin/. */
+export function fetchAdmin<T>(path: string): Promise<T> {
+  return requestJson<T>(`/api/admin/${path}`, undefined, true);
+}
+
+export type AdminUserAction = "warn" | "suspend" | "unsuspend" | "notes";
+
+/** Every action is kept in the audit log together with its reason. */
+export async function changeUserAsAdmin(id: number, action: AdminUserAction, reason: string): Promise<void> {
+  await requestJson(`/api/admin/users/${id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }, true);
+}
+
+/** Decides about a payment in review. A second decision is refused with 409. */
+export async function decidePayment(id: number, action: "refund" | "close", reason: string): Promise<void> {
+  await requestJson(`/api/admin/payments/${id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }, true);
+}
+
 /** Succeeds for unknown emails too, so nobody can find out who has an account. */
 export async function requestPasswordReset(email: string): Promise<void> {
   await requestJson("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
@@ -770,7 +835,12 @@ export async function deleteAccount(): Promise<void> {
   await requestJson("/api/profile", { method: "DELETE" }, true);
 }
 
-/** Signs out and opens the main page. */
+/** Decisions of an admin about reports, disputes, appeals, content and categories. `path` comes after /api/admin/. */
+export function postAdmin<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
+  return requestJson<T>(`/api/admin/${path}`, { method: "POST", body: JSON.stringify(body) }, true);
+}
+
+/** Signs out and opens the main page, or the sign-in of the admin panel. */
 export async function leaveAccount(): Promise<void> {
   clearUserSession();
   // The next person on this phone must not get this account's news. The server forgets the address at its next push.
@@ -782,7 +852,7 @@ export async function leaveAccount(): Promise<void> {
   // Local logout still succeeds when the server is unreachable. Keepalive lets it finish after the page is gone.
   void fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => undefined);
   // Next.js keeps visited pages mounted, so only a full load clears this account's data and the login form.
-  window.location.replace("/");
+  window.location.replace(inAdminPanel() ? "/admin/login" : "/");
 }
 
 export function fetchCustomerHome(): Promise<CustomerHome> {
@@ -1173,10 +1243,10 @@ export function rateRental(id: number, rating: number): Promise<Rental> {
   return requestJson<Rental>(`/api/rentals/${id}/rating`, { method: "POST", body: JSON.stringify({ rating }) }, true);
 }
 
-/** Only the two sides of the rental may see these. */
-export async function fetchRentalPhoto(rentalId: number, photoId: string): Promise<Blob> {
+/** Only the two sides of the rental may see these, and admins in their own area. */
+export async function fetchRentalPhoto(rentalId: number, photoId: string, area: "" | "admin/" = ""): Promise<Blob> {
   const load = async (renew: boolean) =>
-    fetch(`/api/rentals/${rentalId}/photos/${photoId}`, {
+    fetch(`/api/${area}rentals/${rentalId}/photos/${photoId}`, {
       headers: { Authorization: `Bearer ${await getAccessToken(renew)}` },
       cache: "no-store",
     });
@@ -1215,6 +1285,24 @@ export function markChatRead(chatId: number): Promise<Chat[]> {
   return requestJson<Chat[]>(`/api/chats/${chatId}/read`, { method: "POST" }, true);
 }
 
+export async function sendReport(report: { target: ReportTarget; targetId: number; reason: ReportReason; note: string | null }): Promise<void> {
+  await requestJson("/api/reports", { method: "POST", body: JSON.stringify(report) }, true);
+}
+
+/** Asks an admin whether the work is done, or answers when the other side has asked. */
+export async function askForHelp(requestId: number, text: string): Promise<void> {
+  await requestJson(`/api/work-requests/${requestId}/dispute`, { method: "POST", body: JSON.stringify({ text }) }, true);
+}
+
+/** 404 when this user was not marked as a no-show there. */
+export function fetchAppeal(of: AppealCase, id: number): Promise<MyAppeal> {
+  return requestJson<MyAppeal>(`/api/appeals?${of}=${id}`, undefined, true);
+}
+
+export function sendAppeal(of: AppealCase, id: number, text: string): Promise<MyAppeal> {
+  return requestJson<MyAppeal>("/api/appeals", { method: "POST", body: JSON.stringify({ [of]: id, text }) }, true);
+}
+
 export function saveUserSession(user: AuthResponse): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
@@ -1235,4 +1323,342 @@ function clearUserSession(): void {
   accessToken = null;
   if (typeof window === "undefined") return;
   localStorage.removeItem(SESSION_STORAGE_KEY);
+}
+
+export const REPORT_REASONS = ["FRAUD", "ABUSE", "FALSE_INFORMATION", "UNSAFE", "SPAM", "OTHER"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export type ReportTarget = "USER" | "REVIEW" | "CHAT" | "GIG" | "JOB_POST" | "MACHINE";
+
+/** Which kind of id an appeal is about. */
+export type AppealCase = "requestId" | "rentalId";
+
+export interface MyAppeal {
+  title: string;
+  startAt: string;
+  /** Null without an appeal. */
+  status: "OPEN" | "ACCEPTED" | "REJECTED" | null;
+  decisionReason: string | null;
+  canAppeal: boolean;
+}
+
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  pageSize: number;
+}
+
+/** DELETED is an account its owner has removed. */
+export type AdminUserStatus = "ACTIVE" | "SUSPENDED" | "DELETED";
+
+export interface AdminUserRow {
+  id: number;
+  fullName: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  status: AdminUserStatus;
+  rating: number | null;
+  joinedAt: string;
+}
+
+export interface AdminUser {
+  user: AdminUserRow;
+  phone: string | null;
+  /** Masked. */
+  bkashNumber: string | null;
+  address: string | null;
+  emailVerified: boolean;
+  suspendedAt: string | null;
+  suspensionReason: string | null;
+  reviews: number;
+  rentalRating: number | null;
+  rentalReviews: number;
+  completedWork: number;
+  completedRentals: number;
+  cancellations: number;
+  noShows: number;
+}
+
+export interface AdminRecord {
+  id: number;
+  title: string;
+  role: string | null;
+  otherName: string | null;
+  status: string;
+  amount: number | null;
+  createdAt: string;
+}
+
+/** A user as far as a list needs to know. */
+export interface AdminPerson {
+  id: number;
+  name: string;
+}
+
+/** One line of work, a job post or a rental. */
+export interface AdminBooking {
+  id: number;
+  /** How the work was booked, null for the others. */
+  kind: "LIVE" | "DIRECT" | "JOB" | null;
+  /** Of a job post, or the name of a machine. */
+  title: string | null;
+  category: string;
+  area: string | null;
+  /** The renter of a rental. */
+  customer: AdminPerson;
+  /** The worker or the owner of the machine, null while nobody has taken it. */
+  provider: AdminPerson | null;
+  status: string;
+  /** Agreed price, or the wage of a job post. */
+  amount: number;
+  startAt: string;
+  endAt: string;
+  createdAt: string;
+}
+
+export interface AdminStatusChange {
+  fromStatus: string | null;
+  toStatus: string;
+  /** Null when a timer did it. */
+  actor: AdminPerson | null;
+  cancelReason: string | null;
+  cancelNote: string | null;
+  createdAt: string;
+}
+
+export interface AdminPayment {
+  id: number;
+  requestId: number;
+  payer: AdminPerson;
+  status: "INITIATED" | "PAID" | "NEEDS_REVIEW" | "FAILED" | "REFUNDED" | "CLOSED";
+  /** What the app asked for. */
+  amount: number;
+  /** What arrived, null when it is not known. */
+  gatewayAmount: number | null;
+  /** When the money arrived, or when the payment was started. */
+  date: string;
+}
+
+export interface AdminPayout {
+  id: number;
+  paymentId: number;
+  requestId: number;
+  user: AdminPerson;
+  /** True when it goes back to the payer. */
+  refund: boolean;
+  status: "WAITING_FOR_BKASH" | "RECORDED";
+  amount: number;
+  /** Masked. */
+  bkashNumber: string | null;
+  createdAt: string;
+  recordedAt: string | null;
+}
+
+export interface AdminWork {
+  booking: AdminBooking;
+  address: string;
+  note: string | null;
+  workStartedAt: string | null;
+  completedAt: string | null;
+  /** Null until one side says that the work is done. */
+  bill: Bill | null;
+  jobPostId: number | null;
+  /** The cancelled work this one is the replacement of. */
+  replacesId: number | null;
+  replacedById: number | null;
+  timeline: AdminStatusChange[];
+  askedWorkers: { worker: AdminPerson; distanceKm: number; status: string; sentAt: string; respondedAt: string | null }[];
+  payments: AdminPayment[];
+  payouts: AdminPayout[];
+}
+
+export interface AdminJob {
+  booking: AdminBooking;
+  address: string;
+  description: string | null;
+  workersNeeded: number;
+  applicants: { worker: AdminPerson; status: string; createdAt: string }[];
+  bookings: AdminBooking[];
+}
+
+export interface AdminRental {
+  booking: AdminBooking;
+  address: string | null;
+  /** As the owner sees it. */
+  rental: Rental;
+  timeline: AdminStatusChange[];
+}
+
+export interface AdminPaymentDetails {
+  payment: AdminPayment;
+  currency: string;
+  tranId: string;
+  createdAt: string;
+  valId: string | null;
+  bankTranId: string | null;
+  method: string | null;
+  gatewayCurrency: string | null;
+  gatewayRisky: boolean | null;
+  /** True when the amount to send back is known. */
+  refundable: boolean;
+  payouts: AdminPayout[];
+}
+
+/** Of the money that arrived in the period. The other four add up to `received`. */
+export interface AdminPaymentTotals {
+  received: number;
+  refunded: number;
+  paidToWorkers: number;
+  /** Advances of work that is not finished yet. */
+  held: number;
+  kept: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  adminName: string;
+  action:
+    | "WARN"
+    | "SUSPEND"
+    | "END_SUSPENSION"
+    | "NOTE"
+    | "ADMIN_ACCESS"
+    | "REFUND_PAYMENT"
+    | "CLOSE_PAYMENT"
+    | "CLOSE_REPORT"
+    | "READ_CHAT"
+    | "HIDE_CONTENT"
+    | "SHOW_CONTENT"
+    | "DECIDE_DISPUTE"
+    | "DECIDE_APPEAL"
+    | "ADD_CATEGORY"
+    | "EDIT_CATEGORY";
+  targetType: string;
+  targetId: number;
+  targetName: string | null;
+  reason: string;
+  oldValues: Record<string, unknown> | null;
+  newValues: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+/** Cases that wait for an admin. */
+export interface AdminCounts {
+  paymentsToReview: number;
+  reports: number;
+  disputes: number;
+  appeals: number;
+}
+
+export interface AdminReport {
+  id: number;
+  target: ReportTarget;
+  /** A chat has the id of its work, or of its rental with a minus. */
+  targetId: number;
+  reason: ReportReason;
+  /** Null when the account is gone, like the reporter. */
+  reported: AdminPerson | null;
+  reporter: AdminPerson | null;
+  status: "OPEN" | "DISMISSED" | "HIDDEN" | "WARNED" | "SUSPENDED";
+  /** Open reports about the same thing. */
+  sameTarget: number;
+  createdAt: string;
+}
+
+/** Copy of what was reported. Which values it has depends on the kind. */
+export interface ReportSnapshot {
+  name?: string;
+  username?: string;
+  photo?: string | null;
+  title?: string;
+  text?: string | null;
+  about?: string | null;
+  rating?: number;
+  price?: number;
+  unit?: string;
+  category?: string;
+  area?: string;
+  startAt?: string;
+  photos?: string[] | null;
+}
+
+export interface AdminReportDetails {
+  report: AdminReport;
+  note: string | null;
+  /** Null for a chat, and when the account is gone. */
+  snapshot: ReportSnapshot | null;
+  /** Null when it cannot be hidden or no longer exists. */
+  targetHidden: boolean | null;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  /** Other reports about the same user. */
+  others: AdminReport[];
+}
+
+export interface AdminDispute {
+  id: number;
+  requestId: number;
+  category: string;
+  area: string;
+  customer: AdminPerson;
+  worker: AdminPerson;
+  openedByWorker: boolean;
+  status: "OPEN" | "COMPLETED" | "COMPLETED_WITH_EXTRA" | "CUSTOMER_FAULT" | "WORKER_FAULT";
+  createdAt: string;
+}
+
+export interface AdminDisputeDetails {
+  dispute: AdminDispute;
+  customerStatement: string | null;
+  workerStatement: string | null;
+  price: number;
+  /** Who said that the work is done. */
+  submittedByWorker: boolean;
+  submittedAt: string;
+  extraMinutes: number;
+  extraAmount: number;
+  advancePaid: number | null;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export interface AdminAppeal {
+  id: number;
+  requestId: number | null;
+  rentalId: number | null;
+  title: string;
+  user: AdminPerson;
+  /** The side that reported the no-show. */
+  reportedBy: AdminPerson | null;
+  statement: string;
+  startAt: string;
+  reportedAt: string;
+  status: "OPEN" | "ACCEPTED" | "REJECTED";
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminContent {
+  id: number;
+  title: string;
+  text: string | null;
+  owner: AdminPerson;
+  /** Null while it is visible. */
+  hiddenReason: string | null;
+  hiddenAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminCategory {
+  id: number;
+  name: string;
+  nameBn: string | null;
+  domain: "LABOR" | "MACHINERY";
+  active: boolean;
+  /** Gigs, job posts and workers, or machines. */
+  uses: number;
 }

@@ -36,7 +36,7 @@ export function JobRow({ job }: { job: JobPost }) {
         href={`/jobs/${job.id}`}
         className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
       >
-        <TradeIcon trade={job.category.name} className="h-6 w-6 text-ink-soft" />
+        <TradeIcon trade={job.category.icon} className="h-6 w-6 text-ink-soft" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-medium leading-6">{job.title}</span>
           <span className="block text-sm leading-5 text-ink-soft">{formatWhen(job.startAt, job.endAt, lang)}</span>

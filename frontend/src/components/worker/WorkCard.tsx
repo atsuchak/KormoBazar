@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { AdminHelp, isWithAdmin } from "@/components/shared/AdminHelp";
 import { BillRows } from "@/components/shared/BillRows";
 import { CancelReasons, WORKER_REASONS } from "@/components/shared/CancelReasons";
 import { Icon, TradeIcon } from "@/components/worker/icons";
@@ -11,7 +12,7 @@ import { StartWork } from "@/components/worker/StartWork";
 import { useSecondsUntil } from "@/components/worker/WorkerProvider";
 import { chatContent } from "@/data/chatContent";
 import { workerContent } from "@/data/workerContent";
-import { answerBooking, answerCompletion, ApiError, cancelBooking, startWork, type CancelReason, type WorkCategory, type WorkItem, type WorkList } from "@/lib/api";
+import { answerBooking, answerCompletion, ApiError, cancelBooking, fetchWork, startWork, type CancelReason, type WorkCategory, type WorkItem, type WorkList } from "@/lib/api";
 import { categoryName, formatCountdown, formatDistance, formatMoney, formatWhen, isPast } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 import type { GeoPoint } from "@/lib/location";
@@ -34,7 +35,7 @@ export function WorkCard({ title, category, amount, area, distanceKm, startAt, e
   return (
     <article className="rounded-2xl border border-ink/10 bg-white p-4">
       <div className="flex items-start gap-3">
-        <TradeIcon trade={category.name} className="h-7 w-7 text-emerald-700" />
+        <TradeIcon trade={category.icon} className="h-7 w-7 text-emerald-700" />
         <h3 className="min-w-0 flex-1 text-lg font-semibold leading-7 break-words">
           {title ?? categoryName(category, lang)}
         </h3>
@@ -103,6 +104,7 @@ function CompleteWork({ item, onAnswered }: { item: WorkItem; onAnswered: (list:
   const [failed, setFailed] = useState(false);
   const { reload } = useNotifications();
 
+  if (isWithAdmin(item.help)) return null;
   if (item.completionBy === "WORKER") {
     return <p className="mt-3 rounded-lg bg-amber-100 px-3 py-2 text-base text-amber-950">{copy.submitted}</p>;
   }
@@ -247,7 +249,7 @@ export function LiveWorkCard(props: LiveWorkProps) {
 export function WorkActions({ item, receivedAt, onAnswered }: LiveWorkProps) {
   const [lang] = useLanguage();
   const copy = workerContent[lang].work;
-  const hasNextStep = (item.startPlace !== null || item.startedAt !== null || isPast(item.startAt)) && item.completionBy !== "WORKER";
+  const hasNextStep = (item.startPlace !== null || item.startedAt !== null || isPast(item.startAt)) && item.completionBy !== "WORKER" && !isWithAdmin(item.help);
 
   return (
     <>
@@ -285,6 +287,7 @@ export function WorkActions({ item, receivedAt, onAnswered }: LiveWorkProps) {
             )}
           </div>
           <CompleteWork item={item} onAnswered={onAnswered} />
+          <AdminHelp requestId={item.id} help={item.help} onSent={async () => onAnswered(await fetchWork())} />
         </div>
       )}
       {item.bill && (

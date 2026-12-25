@@ -11,10 +11,14 @@ public final class WorkerResponses {
 
     private WorkerResponses() {}
 
-    public record Category(Long id, String name, String nameBn) {}
+    /** @param icon names the drawing in the app and stays the same when the category gets a new name */
+    public record Category(Long id, String name, String nameBn, String icon) {}
 
-    /** @param ready the worker has a phone number and at least one kind of work */
-    public record Home(boolean online, boolean ready, IncomingRequest request, WorkItem current) {}
+    /**
+     * @param ready the worker has a phone number and at least one kind of work
+     * @param suspensionReason null unless an admin has suspended the account
+     */
+    public record Home(boolean online, boolean ready, String suspensionReason, IncomingRequest request, WorkItem current) {}
 
     public record IncomingRequest(
             Long id,
@@ -37,6 +41,7 @@ public final class WorkerResponses {
      * @param startPlace where the worker can start the work now, null when it cannot start now
      * @param startedAt when the worker started, null before that
      * @param bill once one side says that the work is done, null before that
+     * @param help see {@link WorkRequestResponse.Details}
      */
     public record WorkItem(
             Long id,
@@ -55,7 +60,8 @@ public final class WorkerResponses {
             boolean cancellable,
             StartPlace startPlace,
             OffsetDateTime startedAt,
-            Bill bill
+            Bill bill,
+            String help
     ) {}
 
     /** The start is only accepted within this distance. */
@@ -98,6 +104,7 @@ public final class WorkerResponses {
 
     public record JobMap(GeoPoint center, List<MapJob> jobs, List<HotZone> hotZones) {}
 
+    /** @param hiddenReason of the admin who hid it, null while customers can see it */
     public record Gig(
             Long id,
             Category category,
@@ -105,7 +112,8 @@ public final class WorkerResponses {
             String description,
             BigDecimal price,
             PriceUnit priceUnit,
-            boolean active
+            boolean active,
+            String hiddenReason
     ) {}
 
     /** Counts for the home screen. */

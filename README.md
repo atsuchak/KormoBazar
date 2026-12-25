@@ -68,6 +68,15 @@ KormoBazar follows a three-tier architecture:
 - Profile and dashboard endpoints require `Authorization: Bearer <token>`. The user id comes from the token.
 - The browser calls `/api/*` on the Next.js origin, which proxies to `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`).
 
+## Admin Panel
+
+- Set `ADMIN_EMAIL` in `backend/.env` and restart the backend. Emails must work, so `RESEND_API_KEY` and `RESEND_FROM_EMAIL` are needed too.
+- Open `/admin/login`, enter that address and press "Send code". The code has 8 digits, works once and for 10 minutes. Admins have no password and cannot use the normal login.
+- The first sign-in makes the address an admin. An existing customer or worker account with this address becomes the admin account for good. This is refused while the account still has confirmed work or rentals.
+- More admins: they sign up normally, then run `UPDATE users SET role = 'ADMIN' WHERE email = '...';` by hand. Do this only for new accounts without any activity.
+- To remove an admin, run `UPDATE users SET is_active = FALSE WHERE email = '...';`. Change `ADMIN_EMAIL` as well if it is that address. The backend checks the role on every request.
+- Every admin action is kept in `admin_audit_log`. The database refuses to change or delete its rows.
+
 ## Notifications While the App Is Closed (Web Push)
 
 1. Run `node backend/scripts/vapid-keys.mjs` once and restart the backend. Without keys, web push stays off.

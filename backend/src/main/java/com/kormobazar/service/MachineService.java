@@ -104,6 +104,7 @@ public class MachineService {
     @Transactional
     public Machine create(Long ownerId, SaveMachine request) {
         User owner = requireOwner(ownerId);
+        requireNotSuspended(ownerId);
         requireNotBlocked(ownerId);
         if (owner.getPhone() == null) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number first");
@@ -119,6 +120,7 @@ public class MachineService {
     /** Requests that were already sent keep the price they were made for. */
     @Transactional
     public Machine update(Long ownerId, Long machineId, SaveMachine request) {
+        requireNotSuspended(ownerId);
         lockOwn(ownerId, machineId);
         if (!machineRepository.update(machineId, request)) {
             throw unknownCategory();
@@ -147,7 +149,7 @@ public class MachineService {
 
     @Transactional
     public Rental rent(Long customerId, Long machineId, RentRequest request) {
-        WorkRequestService.requireActive(userRepository, customerId, UserRole.CUSTOMER);
+        WorkRequestService.requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
         if (rentalRepository.countCreatedInLastHour(customerId) >= WorkRequestService.MAX_PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Try again later.");
         }
@@ -209,8 +211,13 @@ public class MachineService {
      */
     @Transactional
     public Rental accept(Long ownerId, Long rentalId) {
-        machineRepository.lock(getRental(ownerId, rentalId).machineId());
+        requireNotSuspended(ownerId);
+        Long machineId = getRental(ownerId, rentalId).machineId();
+        machineRepository.lock(machineId);
         requireNotBlocked(ownerId);
+        if (get(ownerId, machineId).hiddenReason() != null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "This machine is hidden");
+        }
         try {
             Changed changed = rentalRepository.answer(rentalId, ownerId, true).orElseThrow(MachineService::gone);
             notifications.notify(changed.customerId(), Type.RENT_ACCEPTED, changed.machineName(), rentalId);
@@ -268,8 +275,8 @@ public class MachineService {
         return getRental(ownerId, rentalId);
     }
 
-    /** Counts like a cancellation by the side that did not come. shortcut: believes the first one who reports it,
-     *  let an admin review it once that panel exists. */
+    /** Counts like a cancellation by the side that did not come. Nobody checks the report, but the
+     *  other side can appeal, see AppealService. */
     @Transactional
     public Rental reportNoShow(Long userId, Long rentalId) {
         boolean owner = getRental(userId, rentalId).mine();
@@ -385,6 +392,13 @@ public class MachineService {
                 .filter(user -> user.isActive()
                         && (user.getRole() == UserRole.CUSTOMER || user.getRole() == UserRole.WORKER))
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "This account cannot do that"));
+    }
+
+    private void requireNotSuspended(Long userId) {
+        requireOwner(userId);
+        if (userRepository.lockAndCheckSuspended(userId)) {
+            throw WorkRequestService.suspended();
+        }
     }
 
     private void requireNotBlocked(Long ownerId) {

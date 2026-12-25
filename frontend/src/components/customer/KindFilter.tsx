@@ -38,8 +38,8 @@ export function KindFilter({ categories, value, onChange, colored }: KindFilterP
               onChange={() => onChange(category.id)}
               className="sr-only"
             />
-            <span className="text-emerald-800" style={colored ? { color: tradeColor(category.name) } : undefined}>
-              <TradeIcon trade={category.name} className="h-5 w-5" />
+            <span className="text-emerald-800" style={colored ? { color: tradeColor(category.icon) } : undefined}>
+              <TradeIcon trade={category.icon} className="h-5 w-5" />
             </span>
             {categoryName(category, lang)}
           </label>

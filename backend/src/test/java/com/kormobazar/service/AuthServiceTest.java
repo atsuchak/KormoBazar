@@ -37,7 +37,7 @@ class AuthServiceTest {
         userRepository = mock(UserRepository.class);
         passwordHasher = new PasswordHasher();
         authService = new AuthService(userRepository, passwordHasher, new LoginAttemptLimiter(),
-                mock(RefreshTokenRepository.class), mock(ResendEmailService.class));
+                mock(RefreshTokenRepository.class), mock(ResendEmailService.class), "admin@example.com");
     }
 
     @Test

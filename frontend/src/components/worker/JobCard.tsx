@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
+import { ReportButton } from "@/components/shared/ReportButton";
 import { Icon, TradeIcon } from "@/components/worker/icons";
 import { WorkCard } from "@/components/worker/WorkCard";
 import { useWorker } from "@/components/worker/WorkerProvider";
@@ -66,6 +67,7 @@ function JobDetails({ job }: { job: JobItem }) {
           {error === "closed" ? copy.closed : notices.failed}
         </p>
       )}
+      <ReportButton target="JOB_POST" targetId={job.id} name={job.title} className="-mb-2 mt-1" />
     </>
   );
 }
@@ -93,7 +95,7 @@ export function JobRow({ job }: { job: JobItem }) {
   return (
     <details className="group">
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 [&::-webkit-details-marker]:hidden">
-        <TradeIcon trade={job.category.name} className="h-7 w-7 text-emerald-700" />
+        <TradeIcon trade={job.category.icon} className="h-7 w-7 text-emerald-700" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-semibold leading-6">{job.title}</span>
           <span className="block truncate text-sm leading-5 text-ink-soft">

@@ -63,9 +63,11 @@ public class PaymentRepository {
 
     public void finish(String status, Verified verified) {
         jdbcTemplate.update("""
-                UPDATE advance_payments SET status = ?, val_id = ?, bank_tran_id = ?, method = ?, paid_at = NOW()
+                UPDATE advance_payments SET status = ?, val_id = ?, bank_tran_id = ?, method = ?, paid_at = NOW(),
+                       gateway_amount = ?, gateway_currency = ?, gateway_risky = ?
                 WHERE tran_id = ?
-                """, status, verified.valId(), verified.bankTranId(), verified.method(), verified.tranId());
+                """, status, verified.valId(), verified.bankTranId(), verified.method(),
+                verified.amount(), verified.currency(), verified.risky(), verified.tranId());
     }
 
     /** Only a hint for the records. A payment that turns out to be valid later still counts. */

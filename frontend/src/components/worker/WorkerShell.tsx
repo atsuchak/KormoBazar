@@ -7,6 +7,7 @@ import { BrandIcon } from "@/components/BrandLogo";
 import { useChats } from "@/components/chat/ChatProvider";
 import { CountBadge, useNotifications } from "@/components/notifications/NotificationProvider";
 import { RatingPrompt } from "@/components/shared/RatingPrompt";
+import { SuspensionNotice } from "@/components/shared/SuspensionNotice";
 import { Icon } from "@/components/worker/icons";
 import { OnlineButton } from "@/components/worker/OnlineButton";
 import { RequestSheet } from "@/components/worker/RequestSheet";
@@ -15,7 +16,7 @@ import { useWorker } from "@/components/worker/WorkerProvider";
 import { chatContent } from "@/data/chatContent";
 import { notificationContent } from "@/data/notificationContent";
 import { workerContent } from "@/data/workerContent";
-import { getUserSession } from "@/lib/api";
+import { getUserSession, homePath } from "@/lib/api";
 import { useGoBack } from "@/lib/back";
 import { useKeyboardOpen } from "@/lib/keyboard";
 import { useLanguage } from "@/lib/language";
@@ -43,8 +44,8 @@ export function WorkerShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const session = getUserSession();
-    if (!session) router.replace("/login");
-    else if (session.role !== "WORKER") router.replace("/dashboard");
+    const start = session ? homePath(session.role) : "/login";
+    if (start !== "/worker") router.replace(start);
   }, [router]);
 
   return (
@@ -67,6 +68,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       )}
+      <SuspensionNotice reason={home?.suspensionReason} hidden={inChat} />
       <main className="mx-auto w-full max-w-2xl md:py-8">{children}</main>
 
       <nav className={`${inChat || typing ? "max-md:hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] border-t border-ink/10 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(21_38_28/0.08)] md:inset-y-0 md:left-0 md:right-auto md:w-28 md:rounded-none md:border-r md:border-t-0 md:px-0 md:py-6 md:shadow-none`}>

@@ -12,6 +12,7 @@ import com.kormobazar.config.SecurityConfig;
 import com.kormobazar.dto.AuthResponse;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.UserRole;
+import com.kormobazar.service.AdminLoginService;
 import com.kormobazar.service.AuthService;
 import com.kormobazar.service.TokenService;
 import jakarta.servlet.http.Cookie;
@@ -30,6 +31,9 @@ class AuthControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private AdminLoginService adminLoginService;
 
     @MockitoBean
     private AuthService authService;

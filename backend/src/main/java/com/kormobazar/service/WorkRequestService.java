@@ -2,6 +2,7 @@ package com.kormobazar.service;
 
 import com.kormobazar.config.MatchingProperties;
 import com.kormobazar.dto.CancelRequest;
+import com.kormobazar.dto.CaseDtos.DisputeDecision;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.dto.StartRequest;
@@ -80,7 +81,7 @@ public class WorkRequestService {
     /** A live request reaches workers with the next {@link #runMatching()} pass. */
     @Transactional
     public WorkRequestResponse create(Long customerId, CreateWorkRequest request) {
-        requireActive(userRepository, customerId, UserRole.CUSTOMER);
+        requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
         if (workRequestRepository.countCreatedInLastHour(customerId) >= MAX_PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Try again later.");
         }
@@ -106,7 +107,7 @@ public class WorkRequestService {
 
     private WorkRequestResponse createDirect(Long customerId, CreateWorkRequest request, boolean advance) {
         Long workerId = request.workerId();
-        requireActive(userRepository, workerId, UserRole.WORKER);
+        requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         if (!workRequestRepository.isWithinReach(workerId, request.latitude(), request.longitude())) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "This worker does not travel that far");
         }
@@ -191,7 +192,8 @@ public class WorkRequestService {
 
     /**
      * The worker did not press start in time, so the customer gets all of the advance back. It counts like a
-     * cancellation of the worker in the ranking. Nobody checks the report, that is a decision of the product owner.
+     * cancellation of the worker in the ranking. Nobody checks the report, but the worker
+     * can appeal, see AppealService.
      */
     @Transactional
     public WorkRequestResponse reportNoShow(Long customerId, Long requestId) {
@@ -274,13 +276,36 @@ public class WorkRequestService {
         return new WorkRequestResponse(requestId, "CONFIRMED");
     }
 
+    /** The decision of an admin about work that {@code lockDisputed} returned. Nobody new is searched for. */
+    void settle(Booking booking, DisputeDecision decision, Long adminId) {
+        switch (decision) {
+            case COMPLETE, COMPLETE_WITH_EXTRA -> {
+                workRequestRepository.completeDisputed(
+                        booking.id(), adminId, decision == DisputeDecision.COMPLETE_WITH_EXTRA);
+                afterCompletion(booking);
+            }
+            case CUSTOMER_FAULT -> {
+                workRequestRepository.cancelDisputed(booking.id(), booking.customerId());
+                payouts.splitAdvance(booking, true);
+                giveBackJobPlace(booking);
+            }
+            case WORKER_FAULT -> {
+                workRequestRepository.cancelDisputed(booking.id(), booking.workerId());
+                payouts.splitAdvance(booking, false);
+                if (booking.jobPostId() != null) {
+                    jobPostRepository.withdraw(booking.jobPostId(), booking.workerId());
+                }
+            }
+        }
+    }
+
     private static Long otherSide(Booking booking, UserRole role) {
         return role == UserRole.WORKER ? booking.customerId() : booking.workerId();
     }
 
     @Transactional
     public void accept(Long workerId, Long dispatchId) {
-        User worker = requireActive(userRepository, workerId, UserRole.WORKER);
+        User worker = requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         Long requestId = workRequestRepository.lockOpenRequest(dispatchId, workerId)
                 .orElseThrow(WorkRequestService::requestGone);
         try {
@@ -295,7 +320,7 @@ public class WorkRequestService {
     /** The worker agrees to a booking made directly with them. The customer does not have to confirm it again. */
     @Transactional
     public void acceptBooking(Long workerId, Long requestId) {
-        User worker = requireActive(userRepository, workerId, UserRole.WORKER);
+        User worker = requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         Booking booking = workRequestRepository.lockAsked(requestId, workerId)
                 .orElseThrow(WorkRequestService::requestGone);
         String status = book(requestId, workerId, booking.customerId());
@@ -371,6 +396,19 @@ public class WorkRequestService {
 
     private String workerName(Booking booking) {
         return userRepository.findById(booking.workerId()).map(User::getFullName).orElse("");
+    }
+
+    /** For everything that starts something new. A suspended user can only finish what was agreed before. */
+    static User requireNotSuspended(UserRepository userRepository, Long userId, UserRole role) {
+        User user = requireActive(userRepository, userId, role);
+        if (userRepository.lockAndCheckSuspended(userId)) {
+            throw suspended();
+        }
+        return user;
+    }
+
+    static ApiException suspended() {
+        return new ApiException(HttpStatus.FORBIDDEN, "This account is suspended");
     }
 
     static User requireActive(UserRepository userRepository, Long userId, UserRole role) {

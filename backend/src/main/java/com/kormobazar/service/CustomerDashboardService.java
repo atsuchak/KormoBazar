@@ -45,12 +45,7 @@ public class CustomerDashboardService {
 
     @Transactional(readOnly = true)
     public CustomerDashboardResponse getDashboard(Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
-
-        if (!user.isActive()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "This account is currently inactive");
-        }
+        User user = WorkRequestService.requireActive(userRepository, userId, UserRole.CUSTOMER);
 
         return new CustomerDashboardResponse(
                 new ProfileSummary(
@@ -61,7 +56,8 @@ public class CustomerDashboardService {
                         workerRepository.findLocation(userId).orElse(null)
                 ),
                 workerRepository.findLaborCategories(),
-                matching.advanceAmount()
+                matching.advanceAmount(),
+                user.getSuspensionReason()
         );
     }
 

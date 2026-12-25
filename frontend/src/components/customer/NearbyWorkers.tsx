@@ -107,7 +107,7 @@ export function NearbyWorkers({ hasSavedPlace, kind }: NearbyWorkersProps) {
   const pinOf = useCallback(
     (worker: MapWorker) => {
       const work = kindOf(worker, kind);
-      return { trade: work.name, label: categoryName(work, lang) };
+      return { trade: work.icon, label: categoryName(work, lang) };
     },
     [kind, lang]
   );

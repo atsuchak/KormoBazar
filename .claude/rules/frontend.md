@@ -18,6 +18,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Keep the interface practical and minimal. Avoid decorative gradients, excessive glass effects, oversized marketing sections, unnecessary pill chips, and generic AI-looking patterns.
 - Mobile navigation should use a bottom navigation pattern where needed, not a desktop sidebar. Keep mobile flows direct and avoid unnecessary landing-page steps.
 - Desktop may use wider layouts and different navigation when useful.
+- Exception: the admin panel under `/admin` is desktop first (1280 to 1920 px, usable at 1024 px), with a sidebar, dense tables and English text only. Its shared parts are in `frontend/src/components/admin/`.
 - Keep the UI Bangla-friendly and ready for English text resources.
 - Never communicate booking or payment state through color alone. Include text or accessible labels.
 - Provide clear loading, empty, error, pending, success, expired, and disabled states.

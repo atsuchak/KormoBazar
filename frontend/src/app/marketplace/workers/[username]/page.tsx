@@ -9,6 +9,7 @@ import { Calendar } from "@/components/customer/Calendar";
 import { Avatar } from "@/components/customer/Avatar";
 import { CustomerFrame } from "@/components/customer/CustomerFrame";
 import { OnlineMark, RatingMark } from "@/components/customer/WorkerCard";
+import { ReportButton } from "@/components/shared/ReportButton";
 import { Icon, TradeIcon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { customerContent } from "@/data/customerContent";
@@ -95,6 +96,7 @@ function WorkerDetails({ username }: { username: string }) {
   // Every poll gives a new list, so this follows the clock closely enough.
   // eslint-disable-next-line react-hooks/purity
   const [busyNow] = busyBetween(busy, Date.now(), Date.now() + 1);
+  const own = getUserSession()?.id === worker.workerId;
   const card = "rounded-2xl border border-ink/10 bg-white p-5";
 
   return (
@@ -123,7 +125,7 @@ function WorkerDetails({ username }: { username: string }) {
               <ul className="divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
                 {worker.gigs.map((gig) => (
                   <li key={gig.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-                    <TradeIcon trade={gig.category.name} className="h-6 w-6 text-emerald-800" />
+                    <TradeIcon trade={gig.category.icon} className="h-6 w-6 text-emerald-800" />
                     <div className="min-w-0 flex-1 basis-40">
                       <h3 className="text-lg font-medium leading-7 break-words">{gig.title}</h3>
                       {gig.description && <p className="text-base leading-6 text-ink-soft break-words">{gig.description}</p>}
@@ -142,6 +144,7 @@ function WorkerDetails({ username }: { username: string }) {
                       {copy.book}
                       <span className="sr-only">: {gig.title}</span>
                     </Link>
+                    {!own && <ReportButton target="GIG" targetId={gig.id} name={gig.title} />}
                   </li>
                 ))}
               </ul>
@@ -165,7 +168,7 @@ function WorkerDetails({ username }: { username: string }) {
             <ul className="flex flex-wrap gap-x-6 gap-y-3 text-base">
               {worker.skills.map((skill) => (
                 <li key={skill.id} className="flex items-center gap-2">
-                  <TradeIcon trade={skill.name} className="h-6 w-6 text-emerald-800" />
+                  <TradeIcon trade={skill.icon} className="h-6 w-6 text-emerald-800" />
                   {categoryName(skill, lang)}
                 </li>
               ))}
@@ -194,6 +197,7 @@ function WorkerDetails({ username }: { username: string }) {
                         <span className="font-normal text-ink-soft"> · {copy.rating(formatNumber(review.rating, lang))}</span>
                       </p>
                       {review.comment && <p className="mt-1 break-words">{review.comment}</p>}
+                      <ReportButton target="REVIEW" targetId={review.id} name={review.reviewerName} />
                     </li>
                   ))}
                 </ul>
@@ -219,6 +223,7 @@ function WorkerDetails({ username }: { username: string }) {
             <Icon name="lock" className="h-5 w-5" />
             {copy.locked}
           </p>
+          {!own && <ReportButton target="USER" targetId={worker.workerId} name={worker.fullName} className="-mb-2 mt-1" />}
         </aside>
       </div>
     </div>

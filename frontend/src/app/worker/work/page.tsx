@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PRIMARY_BUTTON } from "@/components/auth/styles";
+import { HiddenNote } from "@/components/shared/HiddenNote";
 import { Icon, TradeIcon } from "@/components/worker/icons";
 import { LoadState, PageTitle } from "@/components/worker/WorkerShell";
+import { caseContent } from "@/data/caseContent";
 import { workerContent } from "@/data/workerContent";
 import { fetchGigs, saveGig, type Gig } from "@/lib/api";
 import { categoryName, formatMoney } from "@/lib/format";
@@ -80,15 +82,15 @@ function GigCard({ gig, onChange }: { gig: Gig; onChange: (gig: Gig) => void }) 
   return (
     <article className="overflow-hidden rounded-2xl border border-ink/10 bg-white">
       <div className="flex items-start gap-3 px-4 py-3">
-        <TradeIcon trade={gig.category.name} className="h-7 w-7 text-emerald-700" />
+        <TradeIcon trade={gig.category.icon} className="h-7 w-7 text-emerald-700" />
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold leading-7 break-words">{gig.title}</h2>
           {gig.title !== categoryName(gig.category, lang) && (
             <p className="text-sm leading-5 text-ink-soft">{categoryName(gig.category, lang)}</p>
           )}
           {gig.description && <p className="line-clamp-2 text-sm leading-5 break-words">{gig.description}</p>}
-          <p className={`text-sm font-medium leading-5 ${gig.active ? "text-emerald-800" : "text-amber-800"}`}>
-            {gig.active ? copy.active : copy.paused}
+          <p className={`text-sm font-medium leading-5 ${gig.active && !gig.hiddenReason ? "text-emerald-800" : "text-amber-800"}`}>
+            {gig.hiddenReason ? caseContent[lang].hidden.short : gig.active ? copy.active : copy.paused}
           </p>
         </div>
         <p className="shrink-0 text-right text-lg font-semibold leading-7 tabular-nums">
@@ -96,6 +98,11 @@ function GigCard({ gig, onChange }: { gig: Gig; onChange: (gig: Gig) => void }) 
           <span className="block text-sm font-normal leading-5 text-ink-soft">{copy.units[gig.priceUnit]}</span>
         </p>
       </div>
+      {gig.hiddenReason && (
+        <div className="px-4 pb-3">
+          <HiddenNote reason={gig.hiddenReason} />
+        </div>
+      )}
       {failed && (
         <p role="alert" className="px-4 pb-3 text-base text-red-700">
           {notices.failed}

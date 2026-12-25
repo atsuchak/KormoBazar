@@ -219,7 +219,9 @@ CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public;
 
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS name_bn VARCHAR(100);
 
-INSERT INTO categories (name, name_bn, domain) VALUES
+-- Only while there are none, so that a category which an admin has renamed does not come back.
+INSERT INTO categories (name, name_bn, domain)
+SELECT * FROM (VALUES
     ('Day labourer', 'দিনমজুর', 'LABOR'),
     ('Mason', 'রাজমিস্ত্রি', 'LABOR'),
     ('Mason helper', 'জোগালি', 'LABOR'),
@@ -228,6 +230,8 @@ INSERT INTO categories (name, name_bn, domain) VALUES
     ('Painter', 'রংমিস্ত্রি', 'LABOR'),
     ('Carpenter', 'কাঠমিস্ত্রি', 'LABOR'),
     ('Farm worker', 'কৃষিশ্রমিক', 'LABOR')
+) seed (name, name_bn, domain)
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE domain = 'LABOR' AND name_bn IS NOT NULL)
 ON CONFLICT (name, domain) DO UPDATE SET name_bn = COALESCE(categories.name_bn, EXCLUDED.name_bn);
 
 -- last_seen_at tells whether the app is open. live_location is where the worker went online, not the home address.
@@ -432,9 +436,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_work_requests_replaces ON work_requests (re
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bkash_number VARCHAR(11);
 
 -- REFUNDED: a correct payment that came too late or twice, so all of it goes back.
+-- CLOSED: an admin found that a payment in review was not valid.
 ALTER TABLE advance_payments DROP CONSTRAINT IF EXISTS advance_payments_status_check;
 ALTER TABLE advance_payments ADD CONSTRAINT advance_payments_status_check
-    CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED', 'REFUNDED'));
+    CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED', 'REFUNDED', 'CLOSED'));
 
 -- Who gets how much of an advance. What is left of the payment stays with KormoBazar.
 -- sent_at stays null until the user has saved a bKash number.
@@ -465,16 +470,22 @@ ALTER TABLE work_request_history ADD COLUMN IF NOT EXISTS cancel_note VARCHAR(30
 CREATE INDEX IF NOT EXISTS idx_work_request_history_request ON work_request_history (request_id);
 
 -- 16. Machine rental (same as migrations/019_machine_rental.sql)
-INSERT INTO categories (name, name_bn, domain) VALUES
+-- The name of a machine is free text now, so the old categories of single machines are no longer offered.
+-- Only before the new ones are added, since an admin can switch them on again.
+UPDATE categories SET is_active = FALSE
+WHERE domain = 'MACHINERY' AND is_active AND name IN ('Tractor', 'Crane', 'Water Pump')
+  AND NOT EXISTS (SELECT 1 FROM categories n WHERE n.domain = 'MACHINERY' AND n.name_bn IS NOT NULL);
+-- Only while there are none, so that a category which an admin has renamed does not come back.
+INSERT INTO categories (name, name_bn, domain)
+SELECT * FROM (VALUES
     ('Vehicles and heavy machines', 'গাড়ি ও ভারী যন্ত্র', 'MACHINERY'),
     ('Farming', 'কৃষি যন্ত্র', 'MACHINERY'),
     ('Construction', 'নির্মাণ যন্ত্র', 'MACHINERY'),
     ('Tools', 'হাতিয়ার ও টুলস', 'MACHINERY'),
     ('Power and others', 'বিদ্যুৎ ও অন্যান্য', 'MACHINERY')
+) seed (name, name_bn, domain)
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE domain = 'MACHINERY' AND name_bn IS NOT NULL)
 ON CONFLICT (name, domain) DO UPDATE SET name_bn = COALESCE(categories.name_bn, EXCLUDED.name_bn);
--- The name of a machine is free text now, so the old categories of single machines are no longer offered.
-UPDATE categories SET is_active = FALSE
-WHERE domain = 'MACHINERY' AND is_active AND name IN ('Tractor', 'Crane', 'Water Pump');
 
 -- A machine is rented by the day (daily_rate) or by the hour (hourly_rate), the other one is null.
 -- operator_fee is per day or hour as well, null means that no operator comes with the machine.
@@ -575,3 +586,136 @@ ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS rental_id BIGINT REFERENCES m
 ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS chat_messages_one_source;
 ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_one_source CHECK (num_nonnulls(request_id, rental_id) = 1);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_rental ON chat_messages (rental_id, id DESC) WHERE rental_id IS NOT NULL;
+
+-- 18. Suspension and audit log (same as migrations/021_admin_audit_suspension.sql)
+-- A suspended user can sign in and finish running work. is_active = FALSE means a deleted account instead.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspension_reason VARCHAR(500);
+
+-- A warning carries its reason here.
+ALTER TABLE notifications ALTER COLUMN title TYPE VARCHAR(500);
+
+-- What admins did. target_id has no foreign key, so entries outlive a deleted target.
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    action VARCHAR(30) NOT NULL,
+    target_type VARCHAR(30) NOT NULL,
+    target_id BIGINT NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    old_values JSONB,
+    new_values JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_target ON admin_audit_log (target_type, target_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_admin ON admin_audit_log (admin_id, id DESC);
+
+-- In quotes and not in dollar signs, because Spring splits this file at every other semicolon.
+CREATE OR REPLACE FUNCTION refuse_audit_change() RETURNS TRIGGER LANGUAGE plpgsql AS
+    'BEGIN RAISE EXCEPTION ''admin_audit_log cannot be changed''; END';
+CREATE OR REPLACE TRIGGER admin_audit_log_no_change BEFORE UPDATE OR DELETE ON admin_audit_log
+    FOR EACH ROW EXECUTE FUNCTION refuse_audit_change();
+CREATE OR REPLACE TRIGGER admin_audit_log_no_truncate BEFORE TRUNCATE ON admin_audit_log
+    FOR EACH STATEMENT EXECUTE FUNCTION refuse_audit_change();
+
+-- 19. Admin sign-in (same as migrations/022_admin_login_codes.sql)
+-- Admins sign in with a code from their email. A new code replaces the old one.
+CREATE TABLE IF NOT EXISTS admin_login_codes (
+    email VARCHAR(150) PRIMARY KEY,
+    code_hash VARCHAR(64) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+-- 20. Payments in review (same as migrations/023_payment_review.sql)
+-- What the gateway said about the money that arrived. Null for payments from before, or when nothing arrived.
+-- The status CLOSED is in section 13.
+ALTER TABLE advance_payments ADD COLUMN IF NOT EXISTS gateway_amount NUMERIC(14, 2);
+ALTER TABLE advance_payments ADD COLUMN IF NOT EXISTS gateway_currency VARCHAR(10);
+ALTER TABLE advance_payments ADD COLUMN IF NOT EXISTS gateway_risky BOOLEAN;
+CREATE INDEX IF NOT EXISTS idx_advance_payments_review ON advance_payments (id) WHERE status = 'NEEDS_REVIEW';
+CREATE INDEX IF NOT EXISTS idx_advance_payments_paid_at ON advance_payments (paid_at) WHERE paid_at IS NOT NULL;
+
+-- 21. Reports and hidden content (same as migrations/025_reports_hidden_content.sql)
+-- An admin took it off the market. Only the owner still sees it, with the reason.
+ALTER TABLE service_offerings ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE service_offerings ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(500);
+ALTER TABLE job_posts ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE job_posts ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(500);
+ALTER TABLE machines ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE machines ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(500);
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(500);
+
+-- Complaints of users. target_id has no foreign key, since it points at different tables. The snapshot is the content
+-- as it was reported, so changing or deleting it afterwards does not help.
+CREATE TABLE IF NOT EXISTS reports (
+    id BIGSERIAL PRIMARY KEY,
+    reporter_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    reported_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('USER', 'REVIEW', 'CHAT', 'GIG', 'JOB_POST', 'MACHINE')),
+    target_id BIGINT NOT NULL,
+    reason VARCHAR(20) NOT NULL,
+    note VARCHAR(500),
+    snapshot JSONB,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'DISMISSED', 'HIDDEN', 'WARNED', 'SUSPENDED')),
+    decision_reason VARCHAR(500),
+    decided_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_one_open ON reports (reporter_id, target_type, target_id) WHERE status = 'OPEN';
+CREATE INDEX IF NOT EXISTS idx_reports_open ON reports (id) WHERE status = 'OPEN';
+CREATE INDEX IF NOT EXISTS idx_reports_target ON reports (target_type, target_id);
+CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports (reported_id);
+
+-- 22. Disputes and no-show appeals (same as migrations/026_disputes_appeals.sql)
+-- What the other side said no to. An admin needs it to complete the work later, see disputes.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS rejected_submitted_at TIMESTAMPTZ;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS rejected_submitted_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS rejected_extra_minutes INTEGER;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS rejected_extra_amount NUMERIC(12, 2);
+-- Set while an admin decides. The status stays CONFIRMED, but nobody else can change the work. It is on this row and
+-- not only in disputes, so a timer that waits for the row sees it.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS disputed_at TIMESTAMPTZ;
+
+-- The two sides do not agree whether the work is done. Only admins read the statements.
+CREATE TABLE IF NOT EXISTS disputes (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT NOT NULL UNIQUE REFERENCES work_requests(id) ON DELETE CASCADE,
+    opened_by_worker BOOLEAN NOT NULL,
+    customer_statement VARCHAR(1000),
+    worker_statement VARCHAR(1000),
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN
+        ('OPEN', 'COMPLETED', 'COMPLETED_WITH_EXTRA', 'CUSTOMER_FAULT', 'WORKER_FAULT')),
+    decision_reason VARCHAR(500),
+    decided_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_disputes_open ON disputes (id) WHERE status = 'OPEN';
+
+-- An accepted appeal: the no-show no longer counts for the ranking or the radius of the machines.
+ALTER TABLE work_request_history ADD COLUMN IF NOT EXISTS excused BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE machine_rental_history ADD COLUMN IF NOT EXISTS excused BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Someone who was marked as a no-show disagrees. Once for each case.
+CREATE TABLE IF NOT EXISTS no_show_appeals (
+    id BIGSERIAL PRIMARY KEY,
+    request_id BIGINT UNIQUE REFERENCES work_requests(id) ON DELETE CASCADE,
+    rental_id BIGINT UNIQUE REFERENCES machine_rentals(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    statement VARCHAR(1000) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'ACCEPTED', 'REJECTED')),
+    decision_reason VARCHAR(500),
+    decided_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (num_nonnulls(request_id, rental_id) = 1)
+);
+CREATE INDEX IF NOT EXISTS idx_no_show_appeals_open ON no_show_appeals (id) WHERE status = 'OPEN';
+
+-- 23. Icons of categories (same as migrations/027_category_icon.sql)
+-- The app picks the drawing by this key, so an admin can change the name.
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS icon VARCHAR(100);
+UPDATE categories SET icon = name WHERE icon IS NULL;

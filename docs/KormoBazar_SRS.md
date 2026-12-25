@@ -2,7 +2,7 @@
 
 ## Software Requirements Specification (SRS)
 
-**Version:** 0.7  
+**Version:** 0.10  
 **Status:** Revised implementation baseline  
 **Project type:** Location-based, two-sided digital marketplace  
 **Primary platforms:** Mobile-first responsive web application / Progressive Web App (PWA)
@@ -458,7 +458,7 @@ Store at minimum:
 
 - Provider cancellation of a confirmed advance booking returns the full booking payment to the customer.
 - Customer cancellation splits the booking payment as described in Section 13.2.
-- A correct payment that arrives too late or twice is returned in full. A risky or wrong payment waits for review.
+- A correct payment that arrives too late or twice is returned in full. A risky or wrong payment waits for review by an admin (Section 19.6).
 - Refunds and shares go to the bKash number in the user's profile. Without a number they wait until one is saved.
 - While SSLCommerz runs in sandbox mode, refunds are recorded and announced, but no real money moves.
 - Failed or expired booking attempts must not be treated as confirmed bookings.
@@ -532,6 +532,8 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 6. The customer is asked to book another provider from the marketplace. No replacement search starts. The place in a job post opens again.
 7. The provider is notified.
 
+**Appeal (user decision):** A provider, machine owner or renter who was marked as a no-show can disagree once within 7 days. An admin accepts or rejects it with a reason that the user reads. An accepted no-show no longer counts in the ranking, the numbers of the user, or the search radius of an owner. The booking or rental stays cancelled and no money moves.
+
 **Customer does not come:** a review workflow is not built yet. Such a report must not automatically penalize the customer.
 
 ### 13.5 Reliability
@@ -596,7 +598,7 @@ Critical notifications must be stored so users can see them after reconnecting.
 
 - Customer and provider can communicate after the applicable booking confirmation/contact-unlock condition.
 - Messages must be associated with a booking or job.
-- Users can report abusive messages.
+- Users can report abusive messages. See Section 19.7.
 - Chat access follows booking and membership permissions.
 - A phone-call button may open the device's native dialer with the number prefilled. The app must not silently place a call.
 
@@ -608,7 +610,7 @@ Critical notifications must be stored so users can see them after reconnecting.
 - Ratings must be linked to a valid booking.
 - Prevent duplicate ratings for the same party and booking.
 - Allow users to report abusive or fraudulent reviews.
-- Admin can review reported content.
+- Admin can review reported content. A hidden review is not shown and does not count in the rating.
 - Rating and reliability score must remain separate.
 
 ## 16. Machinery Rental
@@ -750,6 +752,73 @@ MVP admin capabilities:
 Later-phase capabilities include machinery inspection/damage-claim review, advanced verification, demand analytics, and expanded policy management.
 
 All sensitive admin actions must be recorded in an audit log.
+
+### 19.1 Access
+
+- There is one admin role. Nobody can sign up as an admin.
+- Admins sign in on their own page with a code sent to their email. They have no password.
+- The admin address is a server setting. Its first sign-in makes the account an admin, unless it still has confirmed work or rentals.
+- The backend checks the role in the database on every admin request. Admins cannot use the customer or worker area.
+
+### 19.2 Users
+
+- Admins search and filter users and see their profile, ratings, work, job posts, gigs, machines, rentals, payments, cancellations and no-shows. bKash numbers are masked.
+- Admins can warn a user, suspend a user, end a suspension and write internal notes. Each needs a text. The user reads the reason of a warning or suspension, but never a note.
+- An admin cannot warn or suspend another admin or the own account.
+
+### 19.3 Suspension
+
+- A suspended user can still sign in and finish confirmed work and rentals, including payment, chat, completion, handover and return. A booking that the worker has accepted can still be confirmed and paid.
+- Everything new is blocked: requests, job posts, applications, gigs, machines, rentals, accepting and going online.
+- Open job posts and unanswered requests are closed and the other side is told. They stay closed when the suspension ends.
+- Gigs, machines and the worker are hidden from others during the suspension.
+- A suspended user cannot delete the account.
+
+### 19.4 Audit log
+
+- It keeps the admin, action, target, reason, old and new values, and time. An action that cannot be logged is not done.
+- The database refuses to change or delete entries.
+
+### 19.5 Bookings
+
+- Admins see work requests, job posts and rentals with filters for status, kind, category and day of creation, and search by ID or by the name of either side. These pages are read only.
+- Work shows both sides, address, price, extra time, timeline with actor and cancel reason, asked workers, the replaced request, payments and payouts. A job post shows applicants and the work that came from it.
+- A rental shows its timeline, the late return, and the handover and return photos side by side. Besides the two sides of the rental, only admins can open these photos.
+
+### 19.6 Payments
+
+- Admins see all payments and payouts. bKash numbers are masked. As long as payouts are only recorded, the panel says so.
+- Totals follow the payments that arrived in the chosen period: received = refunded to customers + paid to workers + held for confirmed work + kept by KormoBazar. Payments in review and closed ones are not counted.
+- The amount, currency and risk that the gateway reports are stored with the payment.
+- For a payment in review an admin either refunds exactly the amount that arrived, or closes it as not valid. Both need a reason, are final, and never confirm the booking. The customer is told the result, but not the reason.
+- When the amount that arrived is not known or not in taka, it cannot be refunded in the panel.
+- An account with a payment in review cannot be deleted.
+
+### 19.7 Reports
+
+- Signed-in users can report a worker profile, a review, a gig, a job post, a machine or a chat they are part of. They choose a reason, "Something else" needs a text. The limit is 10 reports per day, and one open report per user and target.
+- The report keeps a copy of the content, so a later change does not hide it. A chat report keeps up to the latest 200 messages. An admin opens them in a step of its own, which is written to the audit log.
+- An admin dismisses the report, hides the content, warns or suspends the user. One decision closes all open reports on the same target.
+- The reporter is told that the report was looked at, without the result. The reported user never learns who reported.
+- When an account is deleted, the copy stays until the case is closed and is then removed.
+
+### 19.8 Disputes about completion
+
+- After one side has rejected "the work is done", either side can ask KormoBazar for help and write what happened. The other side can answer once.
+- From then on nobody can end, cancel or start the work or report a no-show, and the 12 hour rule stops, until an admin decides.
+- Decisions: completed, completed with the extra time of the last "work is done", cancelled with the customer at fault, or cancelled with the worker at fault. Payouts follow the normal rules for completion and cancellation (Sections 12.4 and 13.2). It counts as a cancellation only for the side at fault, and no replacement search starts.
+- Both sides read the reason. A decision is final.
+
+### 19.9 Hidden content
+
+- Admins can hide and show gigs, job posts, machines and reviews with a reason that the owner reads.
+- Hidden content is not in any public list, page, map or rating. Its owner still sees it, with the reason.
+- Agreed work and rentals go on. Unanswered applications and rental requests stay, but cannot be accepted while it is hidden.
+
+### 19.10 Categories
+
+- Admins can add and rename categories and switch them off and on, each with a reason. They cannot be deleted.
+- A switched off category cannot be chosen for anything new. Its gigs are hidden from customers. Open job posts and listed machines go on.
 
 ## 20. AI Integration, Later Phase
 
@@ -1048,8 +1117,8 @@ Do not invent answers to these items. Keep relevant implementation configurable 
 | Search radius | Initial default 5 km, expand by 5 km up to 20 km; tune by category/area |
 | Matching weights | Configurable; finalize after realistic testing |
 | SMS provider and cost | **OPEN:** Select provider and decide which events require SMS |
-| No-show grace/response window | Provider: decided, Section 13.4. Customer: **OPEN:** Define evidence, grace period, response window, and penalties |
-| Task completion dispute window | The other party has 12 hours to answer, then the booking is completed. **OPEN:** Escalation of a disputed completion |
+| No-show grace/response window | Provider and machine rentals: decided with an appeal, Section 13.4. Customer of work: **OPEN:** Define evidence, grace period, response window, and penalties |
+| Task completion dispute window | The other party has 12 hours to answer, then the booking is completed. Escalation: decided, Section 19.8 |
 | Provider payout and refund reconciliation | **OPEN:** Define production settlement and failure handling |
 | Machinery owner application | Decided: no approval, customers and workers can rent out. See Section 16.1 |
 | Operator account policy | Decided: arranged by the owner, no operator account. See Section 16.2 |

@@ -49,12 +49,13 @@ public final class MachineDtos {
      * @param distanceKm from the saved place of the viewer, null without one
      * @param rating average of its renters, 0 without one
      * @param mine true when the viewer owns the machine, only then with a place
+     * @param hiddenReason of the admin who hid it, null while others can see it
      */
     public record Machine(
             Long id, Category category, String name, Condition condition, String description,
             RentUnit rentUnit, BigDecimal rate, BigDecimal operatorFee,
             String area, Double distanceKm, String ownerName, List<UUID> photos,
-            double rating, int ratings, boolean mine, Place place) {}
+            double rating, int ratings, boolean mine, Place place, String hiddenReason) {}
 
     public record MachinePage(List<Machine> items, boolean hasMore, List<Category> categories) {}
 

@@ -13,6 +13,7 @@ public final class JobResponses {
     /**
      * @param workersLeft places without a booked worker
      * @param pendingApplications applications waiting for the customer's answer
+     * @param hiddenReason of the admin who hid it, null while workers can see it
      */
     public record Job(
             Long id,
@@ -26,7 +27,8 @@ public final class JobResponses {
             String area,
             OffsetDateTime startAt,
             OffsetDateTime endAt,
-            int pendingApplications
+            int pendingApplications,
+            String hiddenReason
     ) {}
 
     /** @param bookingId the booking made by accepting, null before that */

@@ -14,7 +14,7 @@ public final class NotificationResponses {
         BOOKING_REQUESTED, PRICE_OFFERED, BOOKING_CONFIRMED, BOOKING_CANCELLED, BOOKING_EXPIRED,
         APPLICATION_ACCEPTED, APPLICATION_CONFIRMED, APPLICATION_REJECTED, JOB_TIME_CHANGED, MARKED_NO_SHOW,
         /** To the customer. */
-        WORKER_ACCEPTED, WORKER_BOOKED, PAYMENT_REVIEW, PAYMENT_NEEDED, WORKER_DECLINED, WORKER_SILENT, NOBODY_FOUND, HOLD_EXPIRED, NEW_APPLICATION,
+        WORKER_ACCEPTED, WORKER_BOOKED, PAYMENT_REVIEW, PAYMENT_CLOSED, PAYMENT_NEEDED, WORKER_DECLINED, WORKER_SILENT, NOBODY_FOUND, HOLD_EXPIRED, NEW_APPLICATION,
         WORKER_CANCELLED, WORKER_NO_SHOW, REPLACEMENT_SEARCH, WORK_STARTED,
         /** To both. */
         COMPLETION_SUBMITTED, COMPLETION_REJECTED, WORK_COMPLETED, PAYOUT_SENT, PAYOUT_WAITING,
@@ -23,11 +23,17 @@ public final class NotificationResponses {
         /** To the renter. */
         RENT_ACCEPTED, RENT_DECLINED, RENT_EXPIRED, RENT_HANDOVER, RENT_RETURN_REJECTED,
         /** To the other side of a rental, or to both. */
-        RENT_CANCELLED, RENT_HANDOVER_REJECTED, RENT_NO_SHOW, RENT_OVERDUE, RENT_COMPLETED
+        RENT_CANCELLED, RENT_HANDOVER_REJECTED, RENT_NO_SHOW, RENT_OVERDUE, RENT_COMPLETED,
+        /** From an admin, to anyone. The link is the user's own id. */
+        ACCOUNT_WARNING, ACCOUNT_SUSPENDED, SUSPENSION_ENDED, REPORT_CLOSED, CONTENT_HIDDEN, CONTENT_SHOWN,
+        /** To both sides of work. The first one only to the side that did not ask for help. */
+        DISPUTE_OPENED, DISPUTE_DECIDED,
+        /** To the one who appealed against a no-show. The link is the work, or a rental with a minus. */
+        APPEAL_ACCEPTED, APPEAL_REJECTED
     }
 
     /**
-     * @param subject a name, an area, a job title, a machine or an amount in taka, depending on the type
+     * @param subject a name, an area, a job title, a machine, an amount in taka or the reason of an admin, depending on the type
      * @param linkId a job post for NEW_APPLICATION, a rental for the RENT types and the customer's booking otherwise
      */
     public record Notification(

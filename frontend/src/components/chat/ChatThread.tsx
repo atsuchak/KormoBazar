@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useChats } from "@/components/chat/ChatProvider";
+import { ReportButton } from "@/components/shared/ReportButton";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { chatContent } from "@/data/chatContent";
@@ -116,10 +117,11 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
           <Icon name="next" className="h-5 w-5 rotate-180" />
           {copy.back}
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold leading-6">{chat?.otherName ?? copy.title}</h1>
           {chat && <p className="truncate text-sm leading-5 text-ink-soft">{chat.machineName ?? categoryName(chat.category, lang)}</p>}
         </div>
+        {messages && messages.length > 0 && error !== "notFound" && <ReportButton target="CHAT" targetId={chatId} />}
       </header>
       {connectionLost && (
         <p role="status" className="bg-amber-100 px-5 py-2 text-base text-amber-950">

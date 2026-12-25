@@ -7,6 +7,8 @@ import { SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { BackLink } from "@/components/customer/BackLink";
 import { CustomerFrame } from "@/components/customer/CustomerFrame";
 import { MachinePhoto, Rate } from "@/components/machines/MachineParts";
+import { HiddenNote } from "@/components/shared/HiddenNote";
+import { ReportButton } from "@/components/shared/ReportButton";
 import { RatingText } from "@/components/shared/Stars";
 import { RentForm } from "@/components/machines/RentForm";
 import { LoadState } from "@/components/worker/WorkerShell";
@@ -120,10 +122,12 @@ function MachineDetails({ id }: { id: number }) {
           {machine.description && (
             <p className="mt-3 whitespace-pre-line text-base leading-6 [overflow-wrap:anywhere]">{machine.description}</p>
           )}
+          {!machine.mine && <ReportButton target="MACHINE" targetId={machine.id} name={machine.name} className="mt-2" />}
         </div>
         {machine.mine ? (
           <div>
             <p className="mb-3 text-lg">{copy.rent.own}</p>
+            {machine.hiddenReason && <div className="mb-3"><HiddenNote reason={machine.hiddenReason} /></div>}
             <Link href={`/machines/${machine.id}`} className={SECONDARY_BUTTON}>
               {copy.rent.edit}
             </Link>

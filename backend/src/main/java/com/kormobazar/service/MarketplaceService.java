@@ -3,7 +3,6 @@ package com.kormobazar.service;
 import com.kormobazar.dto.MarketplaceResponse;
 import com.kormobazar.dto.WorkerProfileResponse;
 import com.kormobazar.dto.WorkerProfileResponse.BusyTime;
-import com.kormobazar.dto.WorkerResponses.Gig;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.repository.MarketplaceRepository;
@@ -45,7 +44,7 @@ public class MarketplaceService {
     public WorkerProfileResponse getWorkerProfile(String username) {
         return userRepository.findByUsername(username).map(User::getId)
                 .flatMap(workerId -> marketplaceRepository.findWorkerProfile(
-                        workerId, workerRepository.findGigs(workerId).stream().filter(Gig::active).toList()))
+                        workerId, workerRepository.findPublicGigs(workerId)))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Worker profile not found."));
     }
 }

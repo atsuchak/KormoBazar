@@ -25,7 +25,7 @@ export function RequestSlip({ title, category, placeholder, amount, place, start
       <p className="text-base leading-6 text-ink-soft">{title}</p>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="flex items-center gap-2 text-lg font-medium leading-7">
-          {category && <TradeIcon trade={category.name} className="h-6 w-6 text-emerald-700" />}
+          {category && <TradeIcon trade={category.icon} className="h-6 w-6 text-emerald-700" />}
           {category ? categoryName(category, lang) : <span className="text-ink-soft">{placeholder}</span>}
         </p>
         {amount > 0 && <p className="text-2xl font-semibold leading-8 tabular-nums">{formatMoney(amount, lang)}</p>}

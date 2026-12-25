@@ -9,6 +9,7 @@ import { Avatar } from "@/components/customer/Avatar";
 import { CountBadge, useNotifications } from "@/components/notifications/NotificationProvider";
 import { JobTimePrompt } from "@/components/customer/JobTime";
 import { RatingPrompt } from "@/components/shared/RatingPrompt";
+import { SuspensionNotice } from "@/components/shared/SuspensionNotice";
 import { Icon, type IconName } from "@/components/worker/icons";
 import { chatContent } from "@/data/chatContent";
 import { customerContent } from "@/data/customerContent";
@@ -50,11 +51,12 @@ const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 interface CustomerShellProps {
   active: CustomerNavKey;
   profile?: { fullName: string; profileImageUrl?: string | null };
+  suspensionReason?: string | null;
   children: ReactNode;
 }
 
 /** Frame of every customer screen: a sidebar on computers, a bottom bar on phones. */
-export function CustomerShell({ active, profile, children }: CustomerShellProps) {
+export function CustomerShell({ active, profile, suspensionReason, children }: CustomerShellProps) {
   const pathname = usePathname();
   const [lang] = useLanguage();
   const { unread: messages } = useChats();
@@ -155,6 +157,7 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
         </Link>
       </header>
 
+      <SuspensionNotice reason={suspensionReason} hidden={inChat} />
       <main
         className={
           active === "messages"

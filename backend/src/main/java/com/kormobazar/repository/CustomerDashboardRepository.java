@@ -21,7 +21,8 @@ public class CustomerDashboardRepository {
     static final String SKILL_ARRAYS = """
             ARRAY_AGG(c.id ORDER BY c.id) AS skill_ids,
             ARRAY_AGG(c.name ORDER BY c.id) AS skill_names,
-            ARRAY_AGG(c.name_bn ORDER BY c.id) AS skill_names_bn
+            ARRAY_AGG(c.name_bn ORDER BY c.id) AS skill_names_bn,
+            ARRAY_AGG(c.icon ORDER BY c.id) AS skill_icons
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -38,9 +39,9 @@ public class CustomerDashboardRepository {
                 SELECT s.id, s.title, s.description, s.base_price, s.price_unit,
                        u.id AS worker_id, u.username, u.full_name, u.profile_image_url,
                        COALESCE(wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?), FALSE) AS online,
-                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
-                       (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id) AS average_rating,
-                       (SELECT COUNT(*) FROM reviews r WHERE r.reviewee_id = u.id) AS total_reviews,
+                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
+                       (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id AND r.hidden_at IS NULL) AS average_rating,
+                       (SELECT COUNT(*) FROM reviews r WHERE r.reviewee_id = u.id AND r.hidden_at IS NULL) AS total_reviews,
                        ST_Distance(ST_SnapToGrid(COALESCE(wp.live_location, u.location)::geometry, 0.005)::geography,
                                    me.location) / 1000 AS distance_km
                 FROM service_offerings s
@@ -48,7 +49,7 @@ public class CustomerDashboardRepository {
                 JOIN users me ON me.id = ?
                 JOIN categories c ON c.id = s.category_id AND c.domain = 'LABOR' AND c.is_active
                 LEFT JOIN worker_profiles wp ON wp.user_id = u.id
-                WHERE s.availability_status = 'AVAILABLE' AND u.is_active AND u.role = 'WORKER'
+                WHERE s.availability_status = 'AVAILABLE' AND s.hidden_at IS NULL AND u.is_active AND u.suspended_at IS NULL AND u.role = 'WORKER'
                   AND (?::bigint IS NULL OR c.id = ?::bigint)
                 ORDER BY distance_km NULLS LAST, s.id DESC
                 LIMIT ? OFFSET ?
@@ -87,7 +88,7 @@ public class CustomerDashboardRepository {
                     JOIN worker_skills ws ON ws.worker_id = wp.user_id
                     JOIN categories c ON c.id = ws.category_id AND c.domain = 'LABOR' AND c.is_active
                     CROSS JOIN (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS center) me
-                    WHERE u.is_active AND u.role = 'WORKER'
+                    WHERE u.is_active AND u.suspended_at IS NULL AND u.role = 'WORKER'
                       AND wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?)
                       AND ST_DWithin(COALESCE(wp.live_location, u.location), me.center, ?)
                     GROUP BY u.id, wp.user_id, me.center
@@ -115,8 +116,9 @@ public class CustomerDashboardRepository {
         Long[] ids = (Long[]) rs.getArray("skill_ids").getArray();
         String[] names = (String[]) rs.getArray("skill_names").getArray();
         String[] namesBn = (String[]) rs.getArray("skill_names_bn").getArray();
+        String[] icons = (String[]) rs.getArray("skill_icons").getArray();
         Category[] skills = new Category[ids.length];
-        Arrays.setAll(skills, i -> new Category(ids[i], names[i], namesBn[i]));
+        Arrays.setAll(skills, i -> new Category(ids[i], names[i], namesBn[i], icons[i]));
         return List.of(skills);
     }
 }

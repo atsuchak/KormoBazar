@@ -38,7 +38,7 @@ export function ChatList({ basePath }: { basePath: string }) {
             {machineName ? (
               <Icon name="machine" className="h-8 w-8 shrink-0 text-emerald-700" />
             ) : (
-              <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-700" />
+              <TradeIcon trade={category.icon} className="h-8 w-8 text-emerald-700" />
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-lg font-semibold leading-7">{otherName}</p>

@@ -71,7 +71,7 @@ export function RequestSheet({ request, receivedAt }: { request: IncomingRequest
         <div className="flex flex-1 flex-col justify-center px-5 py-6">
           <p className="text-base text-ink-soft">{copy.title}</p>
           <h2 id="request-title" className="mt-1 flex items-center gap-3 text-[28px] font-semibold leading-10">
-            <TradeIcon trade={request.category.name} className="h-9 w-9 text-emerald-700" />
+            <TradeIcon trade={request.category.icon} className="h-9 w-9 text-emerald-700" />
             {categoryName(request.category, lang)}
           </h2>
           <p className="mt-4 text-5xl font-semibold leading-14 tabular-nums">{formatMoney(request.offerAmount, lang)}</p>

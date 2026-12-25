@@ -6,11 +6,13 @@ import { TEXT_LINK } from "@/components/auth/styles";
 import { BrandLogo } from "@/components/BrandLogo";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { isWithAdmin } from "@/components/shared/AdminHelp";
 import { Icon } from "@/components/worker/icons";
 import { JobRow } from "@/components/worker/JobCard";
 import { LiveWorkCard } from "@/components/worker/WorkCard";
 import { useWorker } from "@/components/worker/WorkerProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
+import { caseContent } from "@/data/caseContent";
 import { workerContent, type WorkerCopy } from "@/data/workerContent";
 import {
   fetchJobs,
@@ -39,7 +41,8 @@ interface HomeData {
 }
 
 /** What the worker has to do about this work now. */
-function nextStep({ status, completionBy, startedAt, endAt }: WorkItem, copy: WorkerCopy): string {
+function nextStep({ status, completionBy, startedAt, endAt, help }: WorkItem, copy: WorkerCopy, withAdmin: string): string {
+  if (isWithAdmin(help)) return withAdmin;
   if (status === "REQUESTED") return copy.home.toAnswer;
   if (status !== "CONFIRMED" || completionBy === "WORKER") return copy.home.waiting;
   if (completionBy === "CUSTOMER" || isPast(endAt)) return copy.home.unfinished;
@@ -85,7 +88,7 @@ export default function WorkerHomePage() {
     ...others.filter(({ status }) => status === "REQUESTED"),
     ...others.filter(({ status, endAt }) => status === "CONFIRMED" && isPast(endAt)),
     ...(current ? [current] : []),
-  ].map((item) => ({ item, step: nextStep(item, copy) }));
+  ].map((item) => ({ item, step: nextStep(item, copy, caseContent[lang].help.looking) }));
 
   return (
     <>

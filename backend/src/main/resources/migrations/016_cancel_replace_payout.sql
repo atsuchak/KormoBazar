@@ -7,9 +7,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_work_requests_replaces ON work_requests (re
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bkash_number VARCHAR(11);
 
 -- REFUNDED: a correct payment that came too late or twice, so all of it goes back.
+-- CLOSED: an admin found that a payment in review was not valid.
 ALTER TABLE advance_payments DROP CONSTRAINT IF EXISTS advance_payments_status_check;
 ALTER TABLE advance_payments ADD CONSTRAINT advance_payments_status_check
-    CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED', 'REFUNDED'));
+    CHECK (status IN ('INITIATED', 'PAID', 'NEEDS_REVIEW', 'FAILED', 'REFUNDED', 'CLOSED'));
 
 -- Who gets how much of an advance. What is left of the payment stays with KormoBazar.
 -- sent_at stays null until the user has saved a bKash number.

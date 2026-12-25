@@ -31,7 +31,7 @@ public class WorkerRepository {
 
     private static final String WORK_ITEM_SQL = """
             SELECT r.id, r.status, r.note, r.offer_amount, r.job_area, r.start_at, r.end_at,
-                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
+                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                    CASE WHEN r.status = 'CONFIRMED' THEN r.job_address END AS job_address,
                    CASE WHEN r.status IN ('CONFIRMED', 'COMPLETED') THEN u.full_name END AS customer_name,
                    CASE WHEN r.status = 'CONFIRMED' THEN u.phone END AS customer_phone,
@@ -41,6 +41,8 @@ public class WorkerRepository {
                    ) AS cancellable,
                    (""" + WorkRequestRepository.CAN_START + """
                    ) AS startable, r.work_started_at,
+                   (""" + WorkRequestRepository.HELP.formatted("worker") + """
+                   ) AS help,
                    ST_Y(r.job_location::geometry) AS job_lat, ST_X(r.job_location::geometry) AS job_lng,
                    """ + WorkRequestRepository.BILL_COLUMNS + "\n" + """
             FROM work_requests r
@@ -67,8 +69,8 @@ public class WorkerRepository {
     );
 
     private static final String GIG_SQL = """
-            SELECT s.id, s.title, s.description, s.base_price, s.price_unit, s.availability_status,
-                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn
+            SELECT s.id, s.title, s.description, s.base_price, s.price_unit, s.availability_status, s.hidden_reason,
+                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon
             FROM service_offerings s
             JOIN categories c ON c.id = s.category_id
             WHERE s.provider_id = ?
@@ -81,7 +83,8 @@ public class WorkerRepository {
             rs.getString("description"),
             rs.getBigDecimal("base_price"),
             PriceUnit.valueOf(rs.getString("price_unit")),
-            "AVAILABLE".equals(rs.getString("availability_status"))
+            "AVAILABLE".equals(rs.getString("availability_status")),
+            rs.getString("hidden_reason")
     );
 
     private final JdbcTemplate jdbcTemplate;
@@ -111,7 +114,8 @@ public class WorkerRepository {
                 !rs.getBoolean("startable") ? null : new StartPlace(
                         rs.getDouble("job_lat"), rs.getDouble("job_lng"), matching.startRadiusMeters()),
                 time(rs, "work_started_at"),
-                WorkRequestRepository.bill(rs)
+                WorkRequestRepository.bill(rs),
+                rs.getString("help")
         );
     }
 
@@ -156,7 +160,7 @@ public class WorkerRepository {
     public Optional<IncomingRequest> findIncomingRequest(Long workerId) {
         return jdbcTemplate.query("""
                 SELECT d.id, d.distance_m, r.note, r.offer_amount, r.job_area, r.start_at, r.end_at,
-                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
+                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                        CEIL(EXTRACT(EPOCH FROM d.expires_at - NOW()))::int AS seconds_left
                 FROM work_request_dispatches d
                 JOIN work_requests r ON r.id = d.request_id
@@ -200,8 +204,8 @@ public class WorkerRepository {
                 .map(work -> jdbcTemplate.queryForObject("""
                         SELECT u.full_name, u.profile_image_url, p.exact, ST_Y(p.point) AS lat, ST_X(p.point) AS lng,
                                ST_Distance(COALESCE(wp.live_location, w.location), p.point::geography) / 1000 AS distance_km,
-                               (SELECT ROUND(AVG(v.rating), 1) FROM reviews v WHERE v.reviewee_id = u.id) AS average_rating,
-                               (SELECT COUNT(*) FROM reviews v WHERE v.reviewee_id = u.id) AS total_reviews
+                               (SELECT ROUND(AVG(v.rating), 1) FROM reviews v WHERE v.reviewee_id = u.id AND v.hidden_at IS NULL) AS average_rating,
+                               (SELECT COUNT(*) FROM reviews v WHERE v.reviewee_id = u.id AND v.hidden_at IS NULL) AS total_reviews
                         FROM work_requests r
                         JOIN users u ON u.id = r.customer_id
                         JOIN users w ON w.id = r.assigned_worker_id
@@ -228,14 +232,19 @@ public class WorkerRepository {
 
     public List<Category> findLaborCategories() {
         return jdbcTemplate.query(
-                "SELECT id, name, name_bn FROM categories WHERE domain = 'LABOR' AND is_active ORDER BY id",
-                (rs, rowNum) -> new Category(rs.getLong("id"), rs.getString("name"), rs.getString("name_bn"))
+                "SELECT id AS category_id, name AS category_name, name_bn AS category_name_bn, icon AS category_icon"
+                        + " FROM categories WHERE domain = 'LABOR' AND is_active ORDER BY id",
+                (rs, rowNum) -> category(rs)
         );
     }
 
+    /** Without the kinds of work that are switched off, the worker cannot choose those. */
     public List<Long> findSkillIds(Long workerId) {
         return jdbcTemplate.queryForList(
-                "SELECT category_id FROM worker_skills WHERE worker_id = ?", Long.class, workerId
+                """
+                SELECT s.category_id FROM worker_skills s JOIN categories c ON c.id = s.category_id
+                WHERE s.worker_id = ? AND c.is_active
+                """, Long.class, workerId
         );
     }
 
@@ -263,9 +272,12 @@ public class WorkerRepository {
                 """, workerId, request.expectedDailyWage(), request.experienceYears(), request.serviceRadiusKm());
     }
 
-    /** Returns how many skills were saved. Unknown categories are left out. */
+    /** Returns how many skills were saved. Unknown categories are left out, and switched off ones stay as they are. */
     public int replaceSkills(Long workerId, Iterable<Long> categoryIds) {
-        jdbcTemplate.update("DELETE FROM worker_skills WHERE worker_id = ?", workerId);
+        jdbcTemplate.update("""
+                DELETE FROM worker_skills s USING categories c
+                WHERE c.id = s.category_id AND c.is_active AND s.worker_id = ?
+                """, workerId);
         int saved = 0;
         for (Long categoryId : categoryIds) {
             saved += jdbcTemplate.update("""
@@ -280,7 +292,7 @@ public class WorkerRepository {
     public List<JobItem> findJobs(Long workerId, Long categoryId, boolean hideApplied, int limit, int offset) {
         return jdbcTemplate.query("""
                 SELECT j.id, j.title, j.description, j.wage, j.workers_needed - %s AS workers_needed, j.job_area,
-                       j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
+                       j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                        ST_Distance(COALESCE(wp.live_location, u.location), j.job_location) / 1000 AS distance_km,
                        EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = u.id) AS applied
                 FROM job_posts j
@@ -288,7 +300,7 @@ public class WorkerRepository {
                 JOIN users u ON u.id = ?
                 LEFT JOIN worker_profiles wp ON wp.user_id = u.id
                 LEFT JOIN worker_skills ws ON ws.worker_id = u.id AND ws.category_id = j.category_id
-                WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW()
+                WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL
                   AND (?::bigint IS NULL OR c.id = ?::bigint)
                   AND NOT (? AND EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = u.id))
                 ORDER BY (ws.worker_id IS NULL), distance_km NULLS LAST, j.start_at, j.id
@@ -319,13 +331,13 @@ public class WorkerRepository {
                        ST_Distance(near.shown::geography, near.center) / 1000 AS distance_km
                 FROM (
                     SELECT j.id, j.title, j.description, j.wage, j.workers_needed - %s AS workers_needed, j.job_area,
-                           j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
+                           j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                            ST_SnapToGrid(j.job_location::geometry, 0.005) AS shown, me.center,
                            EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = ?) AS applied
                     FROM job_posts j
                     JOIN categories c ON c.id = j.category_id
                     CROSS JOIN (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS center) me
-                    WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW()
+                    WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL
                       AND ST_DWithin(j.job_location, me.center, ?)
                 ) near
                 ORDER BY distance_km, near.id
@@ -343,7 +355,7 @@ public class WorkerRepository {
                        (SELECT COUNT(*) FROM job_applications a JOIN job_posts j ON j.id = a.job_post_id
                         WHERE a.worker_id = u.id AND a.status = 'PENDING' AND j.start_at > NOW()) AS pending_applications,
                        (SELECT COUNT(*) FROM service_offerings
-                        WHERE provider_id = u.id AND availability_status = 'AVAILABLE') AS active_gigs
+                        WHERE provider_id = u.id AND availability_status = 'AVAILABLE' AND hidden_at IS NULL) AS active_gigs
                 FROM users u WHERE u.id = ?
                 """,
                 (rs, rowNum) -> new Overview(
@@ -355,6 +367,14 @@ public class WorkerRepository {
     /** Newest first. shortcut: shows the latest 100 gigs, add paging if a worker ever needs more. */
     public List<Gig> findGigs(Long workerId) {
         return jdbcTemplate.query(GIG_SQL + " ORDER BY s.created_at DESC, s.id DESC LIMIT 100", GIG, workerId);
+    }
+
+    /** The ones customers can book, newest first. */
+    public List<Gig> findPublicGigs(Long workerId) {
+        return jdbcTemplate.query(GIG_SQL + """
+                 AND s.availability_status = 'AVAILABLE' AND s.hidden_at IS NULL AND c.is_active
+                ORDER BY s.created_at DESC, s.id DESC LIMIT 100
+                """, GIG, workerId);
     }
 
     public Optional<Gig> findGig(Long workerId, Long gigId) {
@@ -374,13 +394,14 @@ public class WorkerRepository {
         ).stream().findFirst();
     }
 
-    /** False when the gig is not this worker's or the category is not an active labor category. */
+    /** False when the gig is not this worker's or for an unknown category. A gig keeps the category it has. */
     public boolean updateGig(Long workerId, Long gigId, GigRequest gig) {
         return jdbcTemplate.update("""
                 UPDATE service_offerings s
                 SET category_id = c.id, title = ?, description = ?, base_price = ?, price_unit = ?, availability_status = ?
                 FROM categories c
-                WHERE s.id = ? AND s.provider_id = ? AND c.id = ? AND c.domain = 'LABOR' AND c.is_active
+                WHERE s.id = ? AND s.provider_id = ? AND c.id = ? AND c.domain = 'LABOR'
+                  AND (c.is_active OR c.id = s.category_id)
                 """,
                 gig.title().trim(), gig.description(), gig.price(), gig.priceUnit().name(), gigStatus(gig),
                 gigId, workerId, gig.categoryId()
@@ -401,7 +422,7 @@ public class WorkerRepository {
     public Optional<Long> findOpenJobCustomer(Long jobId) {
         return jdbcTemplate.queryForList("""
                 SELECT customer_id FROM job_posts
-                WHERE id = ? AND status IN ('OPEN', 'PARTIALLY_FILLED') AND start_at > NOW()
+                WHERE id = ? AND status IN ('OPEN', 'PARTIALLY_FILLED') AND start_at > NOW() AND hidden_at IS NULL
                 FOR SHARE
                 """, Long.class, jobId).stream().findFirst();
     }
@@ -416,7 +437,7 @@ public class WorkerRepository {
     public List<ApplicationItem> findApplications(Long workerId, int limit) {
         return jdbcTemplate.query("""
                 SELECT a.id, a.status, j.title, j.wage, j.job_area, j.start_at, j.end_at,
-                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn
+                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon
                 FROM job_applications a
                 JOIN job_posts j ON j.id = a.job_post_id
                 JOIN categories c ON c.id = j.category_id
@@ -439,7 +460,8 @@ public class WorkerRepository {
     }
 
     static Category category(ResultSet rs) throws SQLException {
-        return new Category(rs.getLong("category_id"), rs.getString("category_name"), rs.getString("category_name_bn"));
+        return new Category(rs.getLong("category_id"), rs.getString("category_name"), rs.getString("category_name_bn"),
+                rs.getString("category_icon"));
     }
 
     static OffsetDateTime time(ResultSet rs, String column) throws SQLException {

@@ -69,6 +69,7 @@ public class WorkerService {
         return new Home(
                 workerRepository.isOnline(workerId),
                 isReady(worker),
+                worker.getSuspensionReason(),
                 workerRepository.findIncomingRequest(workerId).orElse(null),
                 workerRepository.findCurrentWork(workerId).orElse(null)
         );
@@ -82,6 +83,7 @@ public class WorkerService {
             workRequestRepository.closePendingFor(workerId);
             return getHome(workerId);
         }
+        requireNotSuspended(workerId);
         if (!isReady(worker)) {
             throw new ApiException(HttpStatus.CONFLICT, "Add your phone number and kind of work first");
         }
@@ -184,7 +186,7 @@ public class WorkerService {
 
     @Transactional
     public Gig createGig(Long workerId, GigRequest request) {
-        if (!isReady(requireWorker(workerId))) {
+        if (!isReady(requireNotSuspended(workerId))) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number and kind of work first");
         }
         Long gigId = workerRepository.createGig(workerId, request)
@@ -194,7 +196,7 @@ public class WorkerService {
 
     @Transactional
     public Gig updateGig(Long workerId, Long gigId, GigRequest request) {
-        requireWorker(workerId);
+        requireNotSuspended(workerId);
         findGig(workerId, gigId);
         if (!workerRepository.updateGig(workerId, gigId, request)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown kind of work");
@@ -219,7 +221,7 @@ public class WorkerService {
 
     @Transactional
     public void apply(Long workerId, Long jobId) {
-        User worker = requireWorker(workerId);
+        User worker = requireNotSuspended(workerId);
         if (!isReady(worker)) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number and kind of work first");
         }
@@ -248,6 +250,10 @@ public class WorkerService {
 
     private boolean isReady(User worker) {
         return worker.getPhone() != null && workerRepository.hasSkills(worker.getId());
+    }
+
+    private User requireNotSuspended(Long userId) {
+        return WorkRequestService.requireNotSuspended(userRepository, userId, UserRole.WORKER);
     }
 
     private User requireWorker(Long userId) {

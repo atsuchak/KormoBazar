@@ -18,6 +18,7 @@ import {
 import { CameraPhotos, RentalPhotos } from "@/components/machines/CameraPhotos";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { CancelReasons, OWNER_REASONS, RENTER_REASONS } from "@/components/shared/CancelReasons";
+import { NoShowAppeal } from "@/components/shared/NoShowAppeal";
 import { PointMap } from "@/components/shared/PointMap";
 import { RatingText, StarPicker } from "@/components/shared/Stars";
 import { Icon } from "@/components/worker/icons";
@@ -244,6 +245,7 @@ function Details({ id, worker }: RoleProps & { id: number }) {
             {steps.handover.undo}
           </button>
         )}
+        {status === "CANCELLED" && <NoShowAppeal of="rentalId" id={id} optional />}
         {/* An earlier try that was not accepted keeps no photos on the screen. */}
         {status !== "CONFIRMED" && status !== "CANCELLED" && (
           <>

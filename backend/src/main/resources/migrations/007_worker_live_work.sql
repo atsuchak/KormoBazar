@@ -5,7 +5,9 @@ CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public;
 
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS name_bn VARCHAR(100);
 
-INSERT INTO categories (name, name_bn, domain) VALUES
+-- Only while there are none, so that a category which an admin has renamed does not come back.
+INSERT INTO categories (name, name_bn, domain)
+SELECT * FROM (VALUES
     ('Day labourer', 'দিনমজুর', 'LABOR'),
     ('Mason', 'রাজমিস্ত্রি', 'LABOR'),
     ('Mason helper', 'জোগালি', 'LABOR'),
@@ -14,6 +16,8 @@ INSERT INTO categories (name, name_bn, domain) VALUES
     ('Painter', 'রংমিস্ত্রি', 'LABOR'),
     ('Carpenter', 'কাঠমিস্ত্রি', 'LABOR'),
     ('Farm worker', 'কৃষিশ্রমিক', 'LABOR')
+) seed (name, name_bn, domain)
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE domain = 'LABOR' AND name_bn IS NOT NULL)
 ON CONFLICT (name, domain) DO UPDATE SET name_bn = COALESCE(categories.name_bn, EXCLUDED.name_bn);
 
 -- last_seen_at tells whether the app is open. live_location is where the worker went online, not the home address.

@@ -6,6 +6,7 @@ import com.kormobazar.dto.SignupRequest;
 import com.kormobazar.dto.UpdateProfileRequest;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
+import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.RefreshTokenRepository;
 import com.kormobazar.repository.UserRepository;
 import java.time.Duration;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,19 +31,22 @@ public class AuthService {
     private final LoginAttemptLimiter loginAttemptLimiter;
     private final RefreshTokenRepository refreshTokenRepository;
     private final ResendEmailService emailService;
+    private final String adminEmail;
 
     public AuthService(
             UserRepository userRepository,
             PasswordHasher passwordHasher,
             LoginAttemptLimiter loginAttemptLimiter,
             RefreshTokenRepository refreshTokenRepository,
-            ResendEmailService emailService
+            ResendEmailService emailService,
+            @Value("${app.admin.email}") String adminEmail
     ) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
         this.loginAttemptLimiter = loginAttemptLimiter;
         this.refreshTokenRepository = refreshTokenRepository;
         this.emailService = emailService;
+        this.adminEmail = adminEmail.trim().toLowerCase(Locale.ROOT);
     }
 
     @Transactional
@@ -52,7 +57,8 @@ public class AuthService {
 
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
 
-        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+        // Otherwise a stranger could take the address before its admin has signed in once.
+        if (normalizedEmail.equals(adminEmail) || userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw emailTaken();
         }
 
@@ -84,7 +90,8 @@ public class AuthService {
         User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
-        if (!passwordHasher.matches(request.password(), user.getPasswordHash())) {
+        // Admins sign in with a code, see AdminLoginService.
+        if (!passwordHasher.matches(request.password(), user.getPasswordHash()) || user.getRole() == UserRole.ADMIN) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
         loginAttemptLimiter.reset(normalizedEmail);
@@ -101,7 +108,8 @@ public class AuthService {
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         // Its own key, so asking for a link does not use up login attempts.
         loginAttemptLimiter.recordAttempt("reset:" + normalizedEmail);
-        userRepository.findByEmailIgnoreCase(normalizedEmail).filter(User::isActive).ifPresent(user -> {
+        userRepository.findByEmailIgnoreCase(normalizedEmail).filter(User::isActive)
+                .filter(user -> user.getRole() != UserRole.ADMIN).ifPresent(user -> {
             String token = TokenService.generateSecureToken();
             refreshTokenRepository.savePasswordReset(TokenService.hash(token), user.getId(), Instant.now().plus(RESET_TTL));
             emailService.sendPasswordReset(user.getEmail(), user.getFullName(), token, RESET_TTL.toMinutes());
@@ -122,7 +130,7 @@ public class AuthService {
     }
 
     /** The part before the "@", with a number behind it when someone has it already. */
-    private String defaultUsername(String email) {
+    String defaultUsername(String email) {
         String name = email.substring(0, email.indexOf('@')).replaceAll("[^a-z0-9._]", "_").replaceFirst("^[._]+", "");
         name = name.substring(0, Math.min(name.length(), 25));
         if (name.matches(UpdateProfileRequest.USERNAME)) {

@@ -50,6 +50,13 @@ public class AccountRepository {
                 "SELECT EXISTS (SELECT 1 FROM payouts WHERE user_id = ? AND sent_at IS NULL)", Boolean.class, userId);
     }
 
+    /** An admin may still send this money back. */
+    public boolean hasPaymentInReview(Long userId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM advance_payments WHERE payer_id = ? AND status = 'NEEDS_REVIEW')",
+                Boolean.class, userId);
+    }
+
     /** Bookings that still wait for this worker's answer. */
     public List<Long> findUnanswered(Long workerId) {
         return jdbcTemplate.queryForList("""
@@ -63,6 +70,27 @@ public class AccountRepository {
                 SELECT id FROM job_posts
                 WHERE customer_id = ? AND status IN ('OPEN', 'PARTIALLY_FILLED') AND start_at > NOW()
                 """, Long.class, customerId);
+    }
+
+    /** What a customer still waits for an answer to. Accepted requests are not part of it. */
+    public List<Long> findWaitingRequests(Long customerId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id FROM work_requests WHERE customer_id = ? AND status IN ('OPEN', 'REQUESTED')",
+                Long.class, customerId);
+    }
+
+    /** Posts that show up in the app, or could come back when a booked worker cancels or the time is changed. */
+    public List<Long> findUnfinishedJobs(Long customerId) {
+        return jdbcTemplate.queryForList("""
+                SELECT id FROM job_posts WHERE customer_id = ? AND status IN ('OPEN', 'PARTIALLY_FILLED', 'FILLED')
+                  AND start_at > NOW() - INTERVAL '12 hours'
+                """, Long.class, customerId);
+    }
+
+    public List<Long> findWaitingRentals(Long customerId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id FROM machine_rentals WHERE customer_id = ? AND status = 'REQUESTED' AND end_at > NOW()",
+                Long.class, customerId);
     }
 
     public void delete(Long userId, String fullName) {
@@ -105,9 +133,20 @@ public class AccountRepository {
         jdbcTemplate.update("UPDATE work_request_history SET cancel_note = NULL WHERE actor_id = ?", userId);
         // The stars belong to the rating of the other side.
         jdbcTemplate.update("UPDATE reviews SET comment = NULL WHERE reviewer_id = ?", userId);
+        // Copies for an open report stay until an admin has decided, see ReportRepository.
+        jdbcTemplate.update("""
+                UPDATE reports SET snapshot = NULL, note = NULL WHERE status <> 'OPEN' AND ? IN (reporter_id, reported_id)
+                """, userId);
+        jdbcTemplate.update("UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?", userId);
+        jdbcTemplate.update("""
+                UPDATE disputes d SET customer_statement = CASE WHEN r.customer_id = ? THEN NULL ELSE customer_statement END,
+                       worker_statement = CASE WHEN r.assigned_worker_id = ? THEN NULL ELSE worker_statement END
+                FROM work_requests r WHERE r.id = d.request_id AND ? IN (r.customer_id, r.assigned_worker_id)
+                """, userId, userId, userId);
         jdbcTemplate.update("UPDATE payouts SET bkash_number = NULL WHERE user_id = ?", userId);
         for (String own : List.of(
                 "chat_messages WHERE sender_id = ?",
+                "no_show_appeals WHERE user_id = ?",
                 "reviews WHERE reviewee_id = ?",
                 "job_applications WHERE worker_id = ?",
                 "work_request_dispatches WHERE worker_id = ?",
