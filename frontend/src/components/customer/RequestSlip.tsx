@@ -1,6 +1,5 @@
 "use client";
 
-import { Awning } from "@/components/customer/Awning";
 import { TradeIcon } from "@/components/worker/icons";
 import type { WorkCategory } from "@/lib/api";
 import { categoryName, formatMoney, formatWhen } from "@/lib/format";
@@ -22,22 +21,19 @@ interface RequestSlipProps {
 export function RequestSlip({ title, category, placeholder, amount, place, startAt, endAt, note }: RequestSlipProps) {
   const [lang] = useLanguage();
   return (
-    <section aria-label={title} className="overflow-hidden rounded-2xl border border-ink/10 bg-white">
-      <div className="bg-[#006045]">
-        <Awning stripes={13} color="#fbbf24" />
-        <p className="py-3 text-center text-[15px] text-white">{title}</p>
-      </div>
-      <div className="p-5">
+    <section aria-label={title} className="rounded-2xl border border-ink/10 bg-white p-5">
+      <p className="text-base leading-6 text-ink-soft">{title}</p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="flex items-center gap-2 text-lg font-medium leading-7">
           {category && <TradeIcon trade={category.name} className="h-6 w-6 text-emerald-700" />}
           {category ? categoryName(category, lang) : <span className="text-ink-soft">{placeholder}</span>}
         </p>
-        <p className="mt-2 text-4xl font-semibold leading-12 tabular-nums">{formatMoney(amount, lang)}</p>
-        <div className="mt-4 divide-y divide-ink/8 border-t border-ink/8 text-base leading-6 [overflow-wrap:anywhere]">
-          {place && <p className="py-3">{place}</p>}
-          <p className="py-3">{formatWhen(startAt, endAt, lang)}</p>
-          {note && <p className="pt-3 text-ink-soft">{note}</p>}
-        </div>
+        {amount > 0 && <p className="text-2xl font-semibold leading-8 tabular-nums">{formatMoney(amount, lang)}</p>}
+      </div>
+      <div className="mt-4 flex flex-col gap-2 border-t border-ink/8 pt-4 text-base leading-6 [overflow-wrap:anywhere]">
+        <p>{formatWhen(startAt, endAt, lang)}</p>
+        {place && <p>{place}</p>}
+        {note && <p className="text-ink-soft">{note}</p>}
       </div>
     </section>
   );

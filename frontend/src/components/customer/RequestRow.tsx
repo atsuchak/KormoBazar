@@ -23,7 +23,7 @@ const STATUS_COLOR: Record<WorkRequest["status"], string> = {
 export function RequestRow({ request }: { request: WorkRequest }) {
   const [lang] = useLanguage();
   const copy = customerContent[lang].status;
-  const { id, status, category, worker, offerAmount, startAt, endAt, completionBy } = request;
+  const { id, status, category, worker, offerAmount, startAt, endAt, completionBy, startedAt } = request;
   // Both need the customer to say whether the work is done.
   const asking = status === "CONFIRMED" && completionBy === "WORKER";
   const waiting = status === "CONFIRMED" && completionBy === "CUSTOMER";
@@ -45,7 +45,7 @@ export function RequestRow({ request }: { request: WorkRequest }) {
         <span className="shrink-0 text-right">
           <span className="block text-base font-medium leading-6 tabular-nums">{formatMoney(offerAmount, lang)}</span>
           <span className={`block text-sm leading-5 ${asking || waiting || over ? "text-amber-800" : STATUS_COLOR[status]}`}>
-            {asking ? copy.submittedShort : waiting ? copy.waiting : over ? copy.over : copy.short[status]}
+            {asking ? copy.submittedShort : waiting ? copy.waiting : over ? copy.over : status === "CONFIRMED" && startedAt ? copy.working : copy.short[status]}
           </span>
         </span>
       </Link>

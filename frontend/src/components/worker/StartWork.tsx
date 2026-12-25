@@ -60,6 +60,7 @@ export function StartWork({ place, busy, onStart }: { place: StartPlace; busy: b
               ? copy.startNoLocation
               : copy.startLocating}
       </p>
+      {me && <p className="mt-1 text-sm leading-5 text-ink-soft">{copy.shared}</p>}
       {failed && !me && (
         <button
           type="button"

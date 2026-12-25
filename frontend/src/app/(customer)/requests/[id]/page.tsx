@@ -12,6 +12,7 @@ import { useNotifications } from "@/components/notifications/NotificationProvide
 import { RefundSplit } from "@/components/customer/RefundSplit";
 import { RequestSlip } from "@/components/customer/RequestSlip";
 import { SearchClock } from "@/components/customer/SearchClock";
+import { WorkerOnMap } from "@/components/customer/WorkerOnMap";
 import { BillRows } from "@/components/shared/BillRows";
 import { CancelReasons, CUSTOMER_REASONS, SEARCH_REASONS } from "@/components/shared/CancelReasons";
 import { Icon } from "@/components/worker/icons";
@@ -25,6 +26,7 @@ import {
   changeWorkRequest,
   hasDeadline,
   isActiveRequest,
+  isOngoing,
   startPayment,
   type AcceptedWorker,
   type WorkRequest,
@@ -61,7 +63,7 @@ export default function CustomerRequestPage() {
   return (
     <div className="mx-auto grid max-w-5xl items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
-        <BackLink href={request.status === "COMPLETED" ? "/requests/history" : "/requests"} />
+        <BackLink href={isOngoing(request) ? "/requests" : "/requests/history"} />
         {failed && (
           <p role="status" className="mb-4 rounded-xl bg-amber-100 px-4 py-3 text-base text-amber-950">
             {chatContent[lang].reconnecting}
@@ -88,7 +90,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
   const copy = customerContent[lang].status;
   const { home, refresh } = useCustomer();
   const { reload: reloadNews } = useNotifications();
-  const [asking, setAsking] = useState<"cancel" | "complete" | null>(null);
+  const [asking, setAsking] = useState<"cancel" | "complete" | "noShow" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const { id, kind, status, worker } = request;
@@ -104,8 +106,19 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
   const submitted = status === "CONFIRMED" && request.completionBy === "WORKER";
   const waiting = status === "CONFIRMED" && request.completionBy === "CUSTOMER";
   const byWorker = status === "CANCELLED" && request.cancelledBy === "WORKER";
+  const noShow = status === "CANCELLED" && request.cancelledBy === "NO_SHOW";
   const canComplete = status === "CONFIRMED" && !request.completionBy && (request.startedAt !== null || isPast(request.startAt));
   const working = status === "CONFIRMED" && !over && request.startedAt !== null;
+
+  // The button for a worker who did not come appears with time, without any news from the server.
+  const awaited = status === "CONFIRMED" && request.startedAt === null && !request.canReportNoShow;
+  useEffect(() => {
+    if (!awaited) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [awaited, refresh]);
 
   const cancelAsk = request.cancellable ? copy.cancelWorkAsk : copy.cancelAsk;
 
@@ -125,7 +138,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
     run(async () => {
       await changeWorkRequest(id, action);
       // The rating question follows the notification, also when the live connection is down.
-      if (action === "complete") reloadNews();
+      if (action === "complete" || action === "no-show") reloadNews();
     });
 
   const heading = {
@@ -137,7 +150,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
     CONFIRMED: submitted ? copy.submitted(name) : waiting ? copy.waiting : over ? copy.over : working ? copy.working : copy.confirmed,
     COMPLETED: copy.completed,
     EXPIRED: worker ? missed : copy.nobody,
-    CANCELLED: byWorker ? copy.workerCancelled(name) : copy.cancelled,
+    CANCELLED: noShow ? copy.noShowDone(name) : byWorker ? copy.workerCancelled(name) : copy.cancelled,
   }[status];
 
   const explanation = {
@@ -152,7 +165,7 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
     CONFIRMED: submitted ? copy.submittedNote : waiting ? copy.waitingNote : over ? copy.overNote : working ? copy.workingSince(formatMoment(request.startedAt!, lang)) : copy.confirmedNote,
     COMPLETED: null,
     EXPIRED: worker ? missedNote : copy.nobodyNote,
-    CANCELLED: byWorker ? copy.workerCancelledNote : null,
+    CANCELLED: noShow ? copy.noShowDoneNote : byWorker ? copy.workerCancelledNote : null,
   }[status];
 
   return (
@@ -189,7 +202,8 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
         </div>
       )}
       {status === "OPEN" && <Steps />}
-      {worker && (isActiveRequest(request) || status === "CONFIRMED" || status === "COMPLETED") && <WorkerLine worker={worker} />}
+      {worker && (isOngoing(request) || status === "COMPLETED") && <WorkerLine worker={worker} />}
+      {request.onTheWay && <WorkerOnMap request={request} name={name} onOver={refresh} />}
       {request.bill && (
         <div className="mt-6">
           <BillRows bill={request.bill} worker={false} />
@@ -246,18 +260,46 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
             )}
           </div>
         )}
-        {kind === "DIRECT" && byWorker ? (
-          <Link href="/marketplace" className={PRIMARY_BUTTON}>
+        {noShow || (kind === "DIRECT" && byWorker) ? (
+          <Link href="/marketplace?tab=labor" className={PRIMARY_BUTTON}>
             {copy.otherWorkers}
           </Link>
         ) : kind !== "JOB" && (status === "EXPIRED" || status === "CANCELLED" || status === "DECLINED") && (
           <Link
-            href={`/requests/new?again=${id}${kind === "DIRECT" && worker ? `&worker=${worker.id}` : ""}`}
+            href={`/requests/new?again=${id}${kind === "DIRECT" && worker ? `&worker=${worker.username}` : ""}`}
             className={PRIMARY_BUTTON}
           >
             {copy.again}
           </Link>
         )}
+        {request.canReportNoShow &&
+          (asking === "noShow" ? (
+            <div role="group" aria-label={copy.noShowAsk(name)} className="mt-3">
+              <p className="mb-3 text-base font-medium">{copy.noShowAsk(name)}</p>
+              {home && request.refund !== null && (
+                <div className="mb-4">
+                  <RefundSplit refund={home.advanceAmount} advance={home.advanceAmount} cancelled={false} />
+                </div>
+              )}
+              <div className="flex gap-3">
+                <button type="button" disabled={busy} onClick={() => setAsking(null)} className={SECONDARY_BUTTON}>
+                  {copy.cancelNo}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void change("no-show")} className={PRIMARY_BUTTON}>
+                  {copy.noShowYes}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setAsking("noShow")}
+              className={`${SECONDARY_BUTTON} border-red-700/40! text-red-800!`}
+            >
+              {copy.noShow}
+            </button>
+          ))}
         {(isActiveRequest(request) || request.cancellable) &&
           (asking === "cancel" ? (
             <div role="group" aria-label={cancelAsk} className={request.cancellable ? "mt-3" : undefined}>
@@ -380,7 +422,7 @@ function WorkerLine({ worker }: { worker: AcceptedWorker }) {
           {worker.distanceKm !== null && ` · ${formatDistance(worker.distanceKm, lang)} ${copy.away}`}
         </p>
       </div>
-      <Link href={`/marketplace/workers/${worker.id}`} className={`shrink-0 text-base ${TEXT_LINK}`}>
+      <Link href={`/marketplace/workers/${worker.username}`} className={`shrink-0 text-base ${TEXT_LINK}`}>
         {copy.profile}
       </Link>
     </div>

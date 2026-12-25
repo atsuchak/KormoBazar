@@ -4,11 +4,20 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Field, FormError } from "@/components/auth/Field";
-import { CHOICE, PRIMARY_BUTTON } from "@/components/auth/styles";
-import { TradeIcon } from "@/components/worker/icons";
+import { CHOICE, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
+import { Icon, TradeIcon } from "@/components/worker/icons";
 import { LoadState, PageTitle } from "@/components/worker/WorkerShell";
 import { workerContent } from "@/data/workerContent";
-import { fetchGigs, fetchWorkerAccount, PRICE_UNITS, saveGig, type Gig, type WorkerAccount } from "@/lib/api";
+import {
+  ApiError,
+  deleteGig,
+  fetchGigs,
+  fetchWorkerAccount,
+  PRICE_UNITS,
+  saveGig,
+  type Gig,
+  type WorkerAccount,
+} from "@/lib/api";
 import { categoryName, toAsciiDigits } from "@/lib/format";
 import { useGoBack } from "@/lib/back";
 import { useLanguage } from "@/lib/language";
@@ -167,6 +176,65 @@ function GigForm({ account, gig }: { account: WorkerAccount; gig?: Gig }) {
       <button type="submit" disabled={status === "saving"} className={`${PRIMARY_BUTTON} h-16 text-lg`}>
         {status === "saving" ? profile.saving : gig ? profile.save : copy.post}
       </button>
+      {gig && <DeleteGig id={gig.id} onDeleted={goBack} />}
     </form>
+  );
+}
+
+/** Asks once more, because a deleted service cannot come back. */
+function DeleteGig({ id, onDeleted }: { id: number; onDeleted: () => void }) {
+  const [lang] = useLanguage();
+  const copy = workerContent[lang].gigs;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const remove = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await deleteGig(id);
+      onDeleted();
+    } catch (err) {
+      // Already deleted on another phone, which is what the worker wanted.
+      if (err instanceof ApiError && err.status === 404) return onDeleted();
+      setFailed(true);
+      setBusy(false);
+    }
+  };
+
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAsking(true)}
+        className="flex h-13 items-center justify-center gap-2 rounded-xl text-base font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-700"
+      >
+        <Icon name="trash" className="h-5 w-5" />
+        {copy.remove}
+      </button>
+    );
+  }
+  return (
+    <section aria-labelledby="remove-title" className="rounded-2xl border border-red-700/30 bg-white p-4">
+      <h2 id="remove-title" className="text-lg font-semibold leading-7">
+        {copy.removeAsk}
+      </h2>
+      <p className="mb-4 mt-1 text-base leading-6 text-ink-soft">{copy.removeNote}</p>
+      <FormError message={failed ? copy.removeFailed : null} />
+      <div className="mt-3 flex gap-3">
+        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={`${SECONDARY_BUTTON} px-2!`}>
+          {copy.removeNo}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void remove()}
+          className="flex h-13 w-full items-center justify-center rounded-xl bg-red-700 px-2 text-base font-semibold text-white transition-colors hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy ? copy.removing : copy.removeYes}
+        </button>
+      </div>
+    </section>
   );
 }

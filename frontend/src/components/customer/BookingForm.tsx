@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Field, FormError } from "@/components/auth/Field";
 import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { BackLink } from "@/components/customer/BackLink";
@@ -26,10 +26,12 @@ import {
 import { busyBetween, busyDays, useBusyTimes } from "@/lib/busy";
 import {
   categoryName,
+  dayAfter,
   formatMoney,
   formatNumber,
   formatTime,
   formatWhen,
+  hoursOf,
   lastBookingDay,
   toAsciiDigits,
   toDateInput,
@@ -43,20 +45,6 @@ const MAX_AMOUNT = 999_999;
 const NOW = "now";
 const INPUT =
   "w-full rounded-xl border border-ink/20 bg-white px-4 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700";
-
-/** Every full hour of a day that is still ahead. */
-function hoursOf(day: string, after: string): string[] {
-  const midnight = new Date(`${day}T00:00`);
-  return Array.from({ length: 24 }, (_, hour) =>
-    new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate(), hour).toISOString()
-  ).filter((iso) => iso > after);
-}
-
-function dayAfter(day: string): string {
-  const date = new Date(`${day}T00:00`);
-  date.setDate(date.getDate() + 1);
-  return toDateInput(date);
-}
 
 /** Something the chosen worker does, with the worker's own price. */
 interface Offer {
@@ -105,7 +93,7 @@ interface BookingFormProps {
   day?: string;
 }
 
-type FieldName = "work" | "start" | "place" | "address" | "area" | "amount";
+type FieldName = "work" | "start" | "people" | "place" | "address" | "area" | "amount";
 
 export function BookingForm({ mode, home, worker, again, work, gigId, day: firstDay }: BookingFormProps) {
   const router = useRouter();
@@ -113,7 +101,12 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   const { form: copy, home: homeCopy, nav, calendar, worker: workerCopy } = customerContent[lang];
   const { refresh } = useCustomer();
   const busy = useBusyTimes(worker?.workerId);
-  const [openedAt] = useState(() => new Date().toISOString());
+  const [openedAt, setOpenedAt] = useState(() => new Date().toISOString());
+  // The offered start hours follow the clock while the form is open.
+  useEffect(() => {
+    const timer = setInterval(() => setOpenedAt(new Date().toISOString()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const [last] = useState(lastBookingDay);
   const [savedPoint] = useState(() =>
     again ? { latitude: again.latitude, longitude: again.longitude } : home.profile.location
@@ -131,9 +124,13 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   const [categoryId, setCategoryId] = useState(again?.category.id ?? work);
   const [note, setNote] = useState(again?.note ?? "");
   const [title, setTitle] = useState("");
-  const [people, setPeople] = useState(1);
+  const [people, setPeople] = useState("1");
   const [advance, setAdvance] = useState(firstDay !== undefined);
-  const [chosenDay, setChosenDay] = useState(firstDay && firstDay > today && firstDay <= last ? firstDay : tomorrow);
+  const [chosenDay, setChosenDay] = useState(() => {
+    if (firstDay && firstDay > today && firstDay <= last) return firstDay;
+    // A post is for today by default, unless no full hour is left.
+    return mode === "job" && hoursOf(today, openedAt).length > 0 ? today : tomorrow;
+  });
   const [start, setStart] = useState<string | null>(null);
   const [hours, setHours] = useState(8);
   const [point, setPoint] = useState(savedPoint);
@@ -173,6 +170,7 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   const problems: [FieldName, boolean][] = [
     ["work", !category],
     ["start", chosenStart === undefined],
+    ["people", mode === "job" && !(Number(people) >= 1 && Number(people) <= MAX_WORKERS)],
     ["place", !point],
     ["address", !address.trim()],
     ["area", !area.trim()],
@@ -212,7 +210,7 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
           ...shared,
           title: title.trim() || categoryName(category, lang),
           description: note.trim() || null,
-          workersNeeded: people,
+          workersNeeded: Number(people),
           wage: offerAmount,
         });
         router.replace(`/jobs/${id}`);
@@ -310,21 +308,15 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
       </div>
       {mode === "job" && (
         <div>
-          <label htmlFor="request-people" className="mb-2 block text-base font-medium">
-            {copy.people}
-          </label>
-          <select
+          <Field
             id="request-people"
+            label={copy.people}
+            error={Number(people) > MAX_WORKERS ? copy.errors.peopleMax(formatNumber(MAX_WORKERS, lang)) : errorOf("people")}
+            inputMode="numeric"
             value={people}
-            onChange={(e) => setPeople(Number(e.target.value))}
-            className={`${INPUT} h-13`}
-          >
-            {Array.from({ length: MAX_WORKERS }, (_, i) => (
-              <option key={i} value={i + 1}>
-                {formatNumber(i + 1, lang)} {copy.peopleUnit(i + 1)}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => setPeople(toAsciiDigits(value).replace(/\D/g, ""))}
+            maxLength={4}
+          />
         </div>
       )}
     </div>
@@ -344,7 +336,7 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
     <form onSubmit={submit} noValidate className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-8">
         <div>
-          <BackLink href={worker ? `/marketplace/workers/${worker.workerId}` : "/requests"} />
+          <BackLink href={worker ? `/marketplace/workers/${worker.username}` : "/requests"} />
           <h1 className="text-[28px] font-semibold leading-10 [overflow-wrap:anywhere]">
             {worker ? copy.bookTitle(worker.fullName) : live ? nav.request : nav.post}
           </h1>

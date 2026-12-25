@@ -1,6 +1,7 @@
 "use client";
 
 import { BackLink } from "@/components/customer/BackLink";
+import { DeleteAccount } from "@/components/shared/DeleteAccount";
 import { PushToggle } from "@/components/shared/PushToggle";
 import { LanguageChoice, MenuLink, SoundToggle } from "@/components/shared/Settings";
 import { customerContent } from "@/data/customerContent";
@@ -20,6 +21,7 @@ export default function CustomerSettingsPage() {
         <SoundToggle label={copy.sound} />
         <PushToggle />
         <MenuLink href="/help" icon="help" label={copy.help} />
+        <DeleteAccount />
       </div>
     </div>
   );

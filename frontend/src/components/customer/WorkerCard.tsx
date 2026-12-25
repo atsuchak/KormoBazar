@@ -21,7 +21,7 @@ export function OnlineMark({ online }: { online: boolean }) {
 
 type Rating = Pick<MarketplaceLaborItem, "averageRating" | "totalReviews">;
 type Worker = Omit<MarketplaceLaborItem, "area" | keyof Rating> &
-  Partial<Rating> & { area?: string | null; distanceKm?: number };
+  Partial<Rating> & { area?: string | null };
 
 /** Stars out of five, or that nobody has rated yet. */
 export function RatingMark({ averageRating, totalReviews }: Rating) {
@@ -43,7 +43,7 @@ export function RatingMark({ averageRating, totalReviews }: Rating) {
 }
 
 interface CompactCardProps extends Partial<Rating> {
-  workerId: number;
+  username: string;
   name: string;
   image: string | null;
   online: boolean;
@@ -56,12 +56,12 @@ interface CompactCardProps extends Partial<Rating> {
 }
 
 /** The one card for workers and their services. The whole card opens the worker. */
-function CompactCard({ workerId, name, image, online, price, unit, work, facts, averageRating, totalReviews }: CompactCardProps) {
+function CompactCard({ username, name, image, online, price, unit, work, facts, averageRating, totalReviews }: CompactCardProps) {
   const [lang] = useLanguage();
   const line = facts.filter(Boolean).join(" · ");
   return (
     <Link
-      href={`/marketplace/workers/${workerId}`}
+      href={`/marketplace/workers/${username}`}
       className="flex h-full items-center gap-3 rounded-2xl border border-ink/10 bg-white p-4 transition-colors hover:border-ink/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
     >
       <span className="relative shrink-0">
@@ -97,20 +97,16 @@ function CompactCard({ workerId, name, image, online, price, unit, work, facts, 
 export function WorkerCard({ worker }: { worker: Worker }) {
   const [lang] = useLanguage();
   const { worker: copy, market } = customerContent[lang];
-  const { area, distanceKm } = worker;
   return (
     <CompactCard
-      workerId={worker.workerId}
+      username={worker.username}
       name={worker.fullName}
       image={worker.profileImageUrl}
       online={worker.online}
       price={worker.expectedDailyWage}
       unit={copy.perDay}
       work={worker.skills.map((skill) => categoryName(skill, lang)).join(", ")}
-      facts={[
-        distanceKm === undefined ? area : formatDistance(distanceKm, lang),
-        market.years(formatNumber(worker.experienceYears, lang)),
-      ]}
+      facts={[worker.area, market.years(formatNumber(worker.experienceYears, lang))]}
       averageRating={worker.averageRating}
       totalReviews={worker.totalReviews}
     />
@@ -124,7 +120,7 @@ export function GigCard({ gig }: { gig: Gig }) {
   const kind = categoryName(gig.category, lang);
   return (
     <CompactCard
-      workerId={gig.workerId}
+      username={gig.username}
       name={gig.workerName}
       image={gig.workerImageUrl}
       online={gig.online}
