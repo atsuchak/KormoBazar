@@ -24,6 +24,8 @@ import com.kormobazar.dto.PresenceRequest;
 import com.kormobazar.dto.PushDtos.Subscribe;
 import com.kormobazar.dto.ReviewDtos.CreateReview;
 import com.kormobazar.dto.StartRequest;
+import jakarta.persistence.EntityManager;
+import com.kormobazar.dto.SignupRequest;
 import com.kormobazar.dto.UpdateProfileRequest;
 import com.kormobazar.dto.UpdateWorkerRequest;
 import com.kormobazar.dto.WorkRequestResponse;
@@ -36,6 +38,7 @@ import com.kormobazar.dto.WorkerResponses.MapJob;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.model.UserRole;
+import com.kormobazar.repository.AccountRepository;
 import com.kormobazar.repository.UserRepository;
 import com.kormobazar.repository.WorkRequestRepository;
 import com.kormobazar.service.PaymentService.Result;
@@ -74,6 +77,8 @@ class WorkRequestFlowTest {
     @Autowired
     private WorkRequestService workRequestService;
     @Autowired
+    private WorkerLocationService workerLocationService;
+    @Autowired
     private WorkerService workerService;
     @Autowired
     private JobPostService jobPostService;
@@ -89,6 +94,10 @@ class WorkRequestFlowTest {
     private ChatService chatService;
     @Autowired
     private ProfileService profileService;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private AccountService accountService;
     @Autowired
     private ReviewService reviewService;
     @Autowired
@@ -364,9 +373,11 @@ class WorkRequestFlowTest {
         assertEquals(1, map.workers().size());
         var worker = map.workers().getFirst();
         assertEquals(near, worker.workerId());
-        assertEquals(true, worker.online());
         assertEquals(mason, worker.skills().getFirst().id());
         assertEquals(Math.rint(worker.latitude() / 0.005), worker.latitude() / 0.005, 0.0001);
+
+        jdbc.update("UPDATE worker_profiles SET is_online = FALSE WHERE user_id = ?", near);
+        assertEquals(List.of(), dashboardService.getWorkerMap(customer, null, null).workers());
 
         // A shared database can hold other services, but none is this near.
         assertEquals(shown.id(), dashboardService.getGigs(customer, null, 0).items().getFirst().id());
@@ -374,7 +385,7 @@ class WorkRequestFlowTest {
         assertEquals(false, dashboardService.getGigs(customer, plumber, 0).items().stream()
                 .anyMatch(gig -> gig.workerId().equals(near)));
         assertEquals(List.of(shown.id()),
-                marketplaceService.getWorkerProfile(near).gigs().stream().map(Gig::id).toList());
+                marketplaceService.getWorkerProfile(usernameOf(near)).gigs().stream().map(Gig::id).toList());
     }
 
     @Test
@@ -602,7 +613,7 @@ class WorkRequestFlowTest {
                 () -> reviewService.create(user(UserRole.CUSTOMER), new CreateReview(id, 1, null)));
 
         assertEquals(0, reviewService.getPending(customer).size());
-        var profile = marketplaceService.getWorkerProfile(worker);
+        var profile = marketplaceService.getWorkerProfile(usernameOf(worker));
         assertEquals(4.0, profile.averageRating());
         assertEquals("Good work", profile.reviews().getFirst().comment());
         assertEquals(1, profile.completedJobsCount());
@@ -695,7 +706,7 @@ class WorkRequestFlowTest {
 
         // The money waits until there is a number to send it to.
         assertEquals(Type.PAYOUT_WAITING, lastNotification(customer));
-        profileService.updateProfile(customer, new UpdateProfileRequest("Test User", null, "01811000000"));
+        profileService.updateProfile(customer, new UpdateProfileRequest("Test User", null, "01811000000", null));
         assertEquals(Type.PAYOUT_SENT, lastNotification(customer));
         assertEquals(0, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM payouts WHERE user_id = ? AND sent_at IS NULL", Integer.class, customer));
@@ -718,23 +729,103 @@ class WorkRequestFlowTest {
     }
 
     @Test
-    void confirmedWorkCanOnlyBeCancelledBeforeItStarts() {
+    void customerGetsAllOfTheAdvanceBackWhenTheWorkerDoesNotStart() {
+        Long worker = worker(mason, 10);
+        Long id = paidBooking(worker);
+        assertEquals(false, workRequestService.getRequests(customer).getFirst().canReportNoShow());
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.reportNoShow(customer, id));
+
+        jdbc.update("""
+                UPDATE work_requests SET created_at = NOW() - INTERVAL '1 day', start_at = NOW() - INTERVAL '1 minute'
+                WHERE id = ?""", id);
+        // Saying that the work is done does not help a worker who never started.
+        workRequestService.complete(worker, UserRole.WORKER, id);
+        assertEquals(true, workRequestService.getRequests(customer).getFirst().canReportNoShow());
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.reportNoShow(user(UserRole.CUSTOMER), id));
+        workRequestService.reportNoShow(customer, id);
+
+        assertMoney("500", customer);
+        assertMoney("0", worker);
+        Details cancelled = workRequestService.getRequests(customer).getFirst();
+        assertEquals("CANCELLED", cancelled.status());
+        assertEquals("NO_SHOW", cancelled.cancelledBy());
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.reportNoShow(customer, id));
+    }
+
+    @Test
+    void noShowIsNotPossibleAfterTheStartAndWaitsAnHourForWorkThatStartsRightAway() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long id = confirmedLive(worker);
+        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '59 minutes' WHERE id = ?", id);
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.reportNoShow(customer, id));
+        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '61 minutes' WHERE id = ?", id);
+        assertEquals(true, workRequestService.getRequests(customer).getFirst().canReportNoShow());
+        workRequestService.start(worker, id, AT_WORK);
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.reportNoShow(customer, id));
+    }
+
+    @Test
+    void noShowCountsAgainstTheWorkerAndOpensThePlaceOfAJob() {
+        Long absent = onlineWorker(mason, 1.8, 20);
+        for (int i = 0; i < 3; i++) {
+            Long jobId = jobPostService.create(customer, job(1, 0)).id();
+            workerService.apply(absent, jobId);
+            accept(jobId, absent);
+            Long id = workRequestService.getRequests(customer).getFirst().id();
+            jdbc.update("""
+                    UPDATE work_requests SET created_at = NOW() - INTERVAL '3 hours', start_at = NOW() - INTERVAL '1 minute'
+                    WHERE id = ?""", id);
+            workRequestService.reportNoShow(customer, id);
+            assertEquals(1, jobPostService.getJob(customer, jobId).job().workersLeft());
+        }
+        assertEquals(Type.WORKER_NO_SHOW, lastNotification(customer));
+        assertEquals(Type.MARKED_NO_SHOW, lastNotification(absent));
+
+        for (int i = 0; i < 3; i++) {
+            onlineWorker(mason, 2, 20);
+        }
+        request(customer, 1, 5);
+        workRequestService.runMatching();
+        // Nearest, but the three others are asked first.
+        assertNull(workerService.getHome(absent).request());
+        endResponseTime();
+        assertNotNull(workerService.getHome(absent).request());
+    }
+
+    @Test
+    void onlyTheCustomerSeesTheWorkerOnTheWayUntilTheWorkStarts() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long id = confirmedLive(worker);
+        assertEquals(true, workRequestService.getRequests(customer).getFirst().onTheWay());
+        assertNull(workerLocationService.find(customer, id).secondsAgo());
+        StartRequest near = new StartRequest(LAT + KM_IN_LAT, LNG);
+        workerLocationService.share(worker, id, near);
+        assertEquals(near.latitude(), workerLocationService.find(customer, id).latitude());
+        assertStatus(HttpStatus.CONFLICT, () -> workerLocationService.find(user(UserRole.CUSTOMER), id));
+        assertStatus(HttpStatus.CONFLICT, () -> workerLocationService.share(worker(mason, 10), id, near));
+
+        // Nobody is followed long before the work.
+        jdbc.update("UPDATE work_requests SET start_at = NOW() + INTERVAL '61 minutes', end_at = NOW() + INTERVAL '5 hours' WHERE id = ?", id);
+        assertStatus(HttpStatus.CONFLICT, () -> workerLocationService.share(worker, id, near));
+        jdbc.update("UPDATE work_requests SET start_at = NOW() WHERE id = ?", id);
+        workRequestService.start(worker, id, AT_WORK);
+        assertStatus(HttpStatus.CONFLICT, () -> workerLocationService.share(worker, id, near));
+        assertStatus(HttpStatus.CONFLICT, () -> workerLocationService.find(customer, id));
+        assertEquals(false, workRequestService.getRequests(customer).getFirst().onTheWay());
+    }
+
+    @Test
+    void confirmedWorkCanBeCancelledUntilTheWorkerStarts() {
         Long worker = onlineWorker(mason, 1, 10);
         Long later = workRequestService.create(customer, booking(worker, 0)).id();
         workRequestService.acceptBooking(worker, later);
         jdbc.update("""
                 UPDATE work_requests SET created_at = NOW() - INTERVAL '3 hours', start_at = NOW() - INTERVAL '1 minute'
                 WHERE id = ?""", later);
-        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.cancel(customer, later, CUSTOMER_WHY));
-        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.cancelByWorker(worker, later, WORKER_WHY));
-
-        // Booked to start right away, so it gets an hour.
-        jdbc.update("UPDATE work_requests SET created_at = start_at WHERE id = ?", later);
+        // The booked time has passed, but the worker has not started.
         assertEquals(true, workerService.getHome(worker).current().cancellable());
-        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '61 minutes', created_at = NOW() - INTERVAL '61 minutes' WHERE id = ?", later);
-        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.cancel(customer, later, CUSTOMER_WHY));
-        jdbc.update("UPDATE work_requests SET start_at = NOW(), created_at = NOW() WHERE id = ?", later);
-        workRequestService.complete(worker, UserRole.WORKER, later);
+        workRequestService.start(worker, later, AT_WORK);
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.cancelByWorker(worker, later, WORKER_WHY));
         assertStatus(HttpStatus.CONFLICT, () -> workRequestService.cancel(customer, later, CUSTOMER_WHY));
     }
 
@@ -821,6 +912,42 @@ class WorkRequestFlowTest {
     }
 
     @Test
+    void postWithFreePlacesWaitsForANewTimeAfterItsStart() {
+        Long jobId = jobPostService.create(customer, job(2, 0)).id();
+        Long booked = worker(mason, 10);
+        Long waiting = worker(mason, 10);
+        workerService.apply(booked, jobId);
+        workerService.apply(waiting, jobId);
+        accept(jobId, booked);
+        Long bookingId = workerService.getWork(booked).requests().getFirst().id();
+        OffsetDateTime newStart = OffsetDateTime.now().plusHours(2);
+        assertStatus(HttpStatus.GONE, () -> jobPostService.reschedule(customer, jobId, newStart));
+
+        jdbc.update("UPDATE job_posts SET start_at = NOW() - INTERVAL '1 minute' WHERE id = ?", jobId);
+        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '1 minute' WHERE id = ?", bookingId);
+        assertEquals("UNFILLED", jobPostService.getJob(customer, jobId).job().status());
+        assertStatus(HttpStatus.GONE, () -> accept(jobId, waiting));
+        Long late = worker(mason, 10);
+        assertStatus(HttpStatus.CONFLICT, () -> workerService.apply(late, jobId));
+        assertStatus(HttpStatus.NOT_FOUND,
+                () -> jobPostService.reschedule(user(UserRole.CUSTOMER), jobId, newStart));
+
+        // A cancel after the start gives the place back too.
+        workRequestService.cancelByWorker(booked, bookingId, WORKER_WHY);
+        assertEquals(2, jobPostService.getJob(customer, jobId).job().workersLeft());
+
+        jobPostService.reschedule(customer, jobId, newStart);
+        assertEquals("OPEN", jobPostService.getJob(customer, jobId).job().status());
+        assertEquals(Type.JOB_TIME_CHANGED, lastNotification(waiting));
+        workerService.apply(late, jobId);
+        accept(jobId, waiting);
+        assertEquals(1, jobPostService.getJob(customer, jobId).job().workersLeft());
+
+        jdbc.update("UPDATE job_posts SET start_at = NOW() - INTERVAL '13 hours' WHERE id = ?", jobId);
+        assertEquals("EXPIRED", jobPostService.getJob(customer, jobId).job().status());
+    }
+
+    @Test
     void workerCanDeclineOrIgnoreABooking() {
         Long worker = worker(mason, 10);
         Long declined = workRequestService.create(customer, booking(worker, 1)).id();
@@ -862,7 +989,7 @@ class WorkRequestFlowTest {
         accept(jobId, first);
         assertEquals(1, jobPostService.getJob(customer, jobId).job().workersLeft());
         assertEquals("PARTIALLY_FILLED", jobPostService.getJob(customer, jobId).job().status());
-        assertEquals(1, workerService.getJobs(third, 0).items().getFirst().workersNeeded());
+        assertEquals(1, workerService.getJobs(third, null, false, 0).items().getFirst().workersNeeded());
         assertEquals("AWAITING_PAYMENT", workerService.getHome(first).current().status());
         assertEquals(Type.APPLICATION_ACCEPTED, lastNotification(first));
 
@@ -958,11 +1085,14 @@ class WorkRequestFlowTest {
         Long worker = onlineWorker(mason, 1, 10);
         Long jobId = jobPost(0);
 
-        assertEquals(jobId, workerService.getJobs(worker, 0).items().getFirst().id());
+        assertEquals(jobId, workerService.getJobs(worker, null, false, 0).items().getFirst().id());
+        assertEquals(jobId, workerService.getJobs(worker, mason, true, 0).items().getFirst().id());
+        assertEquals(false, listsJob(worker, plumber, false, jobId));
         workerService.apply(worker, jobId);
         workerService.apply(worker, jobId);
 
-        assertEquals(true, workerService.getJobs(worker, 0).items().getFirst().applied());
+        assertEquals(true, workerService.getJobs(worker, null, false, 0).items().getFirst().applied());
+        assertEquals(false, listsJob(worker, null, true, jobId));
         assertEquals(1, workerService.getWork(worker).applications().size());
         jdbc.update("UPDATE job_posts SET status = 'FILLED' WHERE id = ?", jobId);
         assertThrows(ApiException.class, () -> workerService.apply(worker, jobId));
@@ -1005,6 +1135,11 @@ class WorkRequestFlowTest {
                 () -> workerService.createGig(user(UserRole.WORKER), gig(mason, true))).getStatus());
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(ApiException.class,
                 () -> workerService.createGig(customer, gig(mason, true))).getStatus());
+
+        assertStatus(HttpStatus.NOT_FOUND, () -> workerService.deleteGig(worker(mason, 10), gig.id()));
+        assertEquals(1, workerService.getGigs(worker).size());
+        assertEquals(List.of(), workerService.deleteGig(worker, gig.id()));
+        assertStatus(HttpStatus.NOT_FOUND, () -> workerService.deleteGig(worker, gig.id()));
     }
 
     @Test
@@ -1050,6 +1185,11 @@ class WorkRequestFlowTest {
 
     private static void assertNoChat(Executable action) {
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiException.class, action).getStatus());
+    }
+
+    private boolean listsJob(Long workerId, Long categoryId, boolean hideApplied, Long jobId) {
+        return workerService.getJobs(workerId, categoryId, hideApplied, 0).items().stream()
+                .anyMatch(job -> job.id().equals(jobId));
     }
 
     private static GigRequest gig(Long categoryId, boolean active) {
@@ -1174,6 +1314,139 @@ class WorkRequestFlowTest {
     }
 
     @Test
+    void accountWithoutFinishedWorkIsDeletedCompletely() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long asked = workRequestService.create(customer, booking(worker, 0)).id();
+        Long jobId = jobPost(0);
+        workerService.apply(worker, jobId);
+
+        // The customer who waits hears of it, and the worker whose application is gone too.
+        accountService.delete(worker);
+        assertEquals(Type.WORKER_DECLINED, lastNotification(customer));
+        assertEquals("DECLINED", workRequestService.getRequests(customer).getFirst().status());
+        assertEquals(0, jobPostService.getJob(customer, jobId).applicants().size());
+
+        Long applicant = worker(mason, 10);
+        workerService.apply(applicant, jobId);
+        accountService.delete(customer);
+        assertEquals(Type.APPLICATION_REJECTED, lastNotification(applicant));
+        assertEquals(0, count("users WHERE id = ?", customer));
+        assertEquals(0, count("work_requests WHERE id = ?", asked));
+        assertEquals(0, count("job_posts WHERE id = ?", jobId));
+    }
+
+    @Test
+    void deletedAccountLeavesOnlyNamelessFinishedWork() {
+        Long worker = onlineWorker(mason, 1, 10);
+        jdbc.update("UPDATE users SET bkash_number = '01711000000' WHERE id = ?", worker);
+        Long id = paidBooking(worker);
+        chatService.send(customer, id, "My secret");
+        assertStatus(HttpStatus.CONFLICT, () -> accountService.delete(customer));
+        assertStatus(HttpStatus.CONFLICT, () -> accountService.delete(worker));
+
+        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '4 hours', end_at = NOW() WHERE id = ?", id);
+        workRequestService.complete(worker, UserRole.WORKER, id);
+        workRequestService.complete(customer, UserRole.CUSTOMER, id);
+        reviewService.create(customer, new CreateReview(id, 5, "Good"));
+        String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, customer);
+
+        accountService.delete(customer);
+        assertEquals(0, count("users WHERE email = ?", email));
+        assertEquals(1, count("users WHERE id = ? AND NOT is_active AND phone IS NULL AND location IS NULL AND password_hash = ''", customer));
+        assertEquals(0, count("chat_messages WHERE sender_id = ?", customer));
+        assertEquals(0, count("notifications WHERE user_id = ?", customer));
+        // The worker keeps the finished work and the stars, and the payment stays on record.
+        assertEquals(AccountRepository.DELETED_NAME, workerService.getWork(worker).requests().getFirst().customerName());
+        assertEquals(1, count("reviews WHERE reviewee_id = ? AND rating = 5 AND comment IS NULL", worker));
+        assertEquals(1, count("advance_payments WHERE request_id = ? AND status = 'PAID'", id));
+        assertEquals(0, count("work_requests WHERE id = ? AND job_address = 'House 1'", id));
+        assertEquals(0, reviewService.getPending(worker).size());
+
+        accountService.delete(worker);
+        assertEquals(1, count("users WHERE id = ? AND NOT is_active AND phone IS NULL AND bkash_number IS NULL", worker));
+        assertEquals(0, count("payouts WHERE bkash_number IS NOT NULL AND user_id = ?", worker));
+        assertEquals(0, count("worker_skills WHERE worker_id = ?", worker));
+    }
+
+    @Test
+    void accountStaysWhileMoneyIsWaiting() {
+        Long worker = worker(mason, 10);
+        workRequestService.cancel(customer, paidBooking(worker), CUSTOMER_WHY);
+        assertStatus(HttpStatus.PRECONDITION_FAILED, () -> accountService.delete(customer));
+        assertStatus(HttpStatus.PRECONDITION_FAILED, () -> accountService.delete(worker));
+    }
+
+    @Test
+    void emailOfADeletedAccountCanSignUpAgain() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long id = confirmedLive(worker);
+        workedFor(id, 60);
+        workRequestService.complete(worker, UserRole.WORKER, id);
+        workRequestService.complete(customer, UserRole.CUSTOMER, id);
+        // One leaves a nameless row behind, the other nothing.
+        for (Long gone : List.of(customer, user(UserRole.CUSTOMER))) {
+            String email = userRepository.findById(gone).orElseThrow().getEmail();
+            SignupRequest again = new SignupRequest("New Name", email, "pass1234", UserRole.CUSTOMER);
+            assertStatus(HttpStatus.CONFLICT, () -> authService.signup(again));
+            accountService.delete(gone);
+            entityManager.clear();
+            assertEquals(email, authService.signup(again).email());
+        }
+    }
+
+    @Test
+    void usernameCanBeChangedToAFreeOne() {
+        Long worker = worker(mason, 10);
+        Long other = worker(mason, 10);
+        String name = "w" + UUID.randomUUID().toString().substring(24);
+        profileService.updateProfile(worker, new UpdateProfileRequest("Test Worker", null, null, name));
+        assertEquals(worker, marketplaceService.getWorkerProfile(name).workerId());
+
+        assertStatus(HttpStatus.UNPROCESSABLE_CONTENT, () -> profileService.updateProfile(
+                other, new UpdateProfileRequest("Test Worker", null, null, name)));
+        // Saving the form again with the own name is fine, and the number is not a link.
+        profileService.updateProfile(worker, new UpdateProfileRequest("Test Worker", null, null, name));
+        assertStatus(HttpStatus.NOT_FOUND, () -> marketplaceService.getWorkerProfile(worker.toString()));
+    }
+
+    @Test
+    void silenceConfirmsTheCompletionAfterTwelveHours() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long id = confirmedLive(worker);
+        workedFor(id, 60);
+        workRequestService.complete(worker, UserRole.WORKER, id);
+        submittedAgo(id, "11 hours 59 minutes");
+        workRequestService.completeUnanswered();
+        assertEquals("CONFIRMED", workRequestService.getRequests(customer).getFirst().status());
+
+        // An answer stops the clock.
+        workRequestService.rejectCompletion(customer, UserRole.CUSTOMER, id);
+        workRequestService.completeUnanswered();
+        assertEquals("CONFIRMED", workRequestService.getRequests(customer).getFirst().status());
+
+        workRequestService.complete(customer, UserRole.CUSTOMER, id);
+        submittedAgo(id, "12 hours");
+        workRequestService.completeUnanswered();
+        assertEquals("COMPLETED", workRequestService.getRequests(customer).getFirst().status());
+        assertEquals(Type.WORK_COMPLETED, lastNotification(customer));
+        assertEquals(Type.WORK_COMPLETED, lastNotification(worker));
+        assertEquals(0, marketplaceService.getBusyTimes(worker).size());
+        accountService.delete(worker);
+    }
+
+    private void submittedAgo(Long requestId, String time) {
+        jdbc.update("UPDATE work_requests SET completion_submitted_at = NOW() - ?::interval WHERE id = ?", time, requestId);
+    }
+
+    private String usernameOf(Long userId) {
+        return userRepository.findById(userId).orElseThrow().getUsername();
+    }
+
+    private int count(String from, Object id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + from, Integer.class, id);
+    }
+
+    @Test
     void passwordResetLinkWorksOnceAndSignsOutEverywhere() {
         User user = userRepository.findById(customer).orElseThrow();
         String session = tokenService.createRefreshToken(customer);
@@ -1218,7 +1491,7 @@ class WorkRequestFlowTest {
         Long id = user(UserRole.WORKER);
         String phone = "0" + (long) (Math.random() * 1e12);
         workerService.updateAccount(id, new UpdateWorkerRequest(
-                new UpdateProfileRequest("Test Worker", phone, null), Set.of(categoryId), new BigDecimal("800"), 2, radiusKm));
+                new UpdateProfileRequest("Test Worker", phone, null, null), Set.of(categoryId), new BigDecimal("800"), 2, radiusKm));
         // The matching SQL does not see changes that JPA still holds back.
         userRepository.flush();
         return id;

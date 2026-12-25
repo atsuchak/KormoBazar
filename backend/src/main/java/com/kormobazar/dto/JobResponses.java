@@ -34,6 +34,7 @@ public final class JobResponses {
             Long applicationId,
             String status,
             Long workerId,
+            String username,
             String fullName,
             String profileImageUrl,
             int experienceYears,

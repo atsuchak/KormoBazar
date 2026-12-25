@@ -35,7 +35,7 @@ public class PayoutService {
         this.matching = matching;
     }
 
-    /** A customer who cancels gets a part back, and the worker gets a part. When the worker cancels, all of it goes back. */
+    /** A customer who cancels gets a part back, and the worker gets a part. When the worker cancels or does not come, all of it goes back. */
     void splitAdvance(Booking booking, boolean byCustomer) {
         paymentRepository.findPaid(booking.id()).ifPresent(payment -> {
             if (byCustomer) {

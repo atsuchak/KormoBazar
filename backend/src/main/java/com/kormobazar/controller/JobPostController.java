@@ -4,6 +4,7 @@ import com.kormobazar.config.CurrentUserId;
 import com.kormobazar.dto.CreateJobRequest;
 import com.kormobazar.dto.JobResponses.Job;
 import com.kormobazar.dto.JobResponses.JobDetails;
+import com.kormobazar.dto.RescheduleJobRequest;
 import com.kormobazar.service.JobPostService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -46,6 +47,12 @@ public class JobPostController {
     @PostMapping("/{id}/cancel")
     public JobDetails cancel(@CurrentUserId Long userId, @PathVariable Long id) {
         return jobPostService.cancel(userId, id);
+    }
+
+    @PostMapping("/{id}/reschedule")
+    public JobDetails reschedule(
+            @CurrentUserId Long userId, @PathVariable Long id, @Valid @RequestBody RescheduleJobRequest request) {
+        return jobPostService.reschedule(userId, id, request.startAt());
     }
 
     @PostMapping("/{id}/applications/{applicationId}/accept")

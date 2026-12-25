@@ -4,15 +4,13 @@ import com.kormobazar.dto.WorkerResponses.Category;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Public customer-facing marketplace payload for labor and equipment listings. */
-public record MarketplaceResponse(
-        List<LaborListing> labors,
-        List<EquipmentListing> equipment
-) {
+/** Public customer-facing marketplace payload for labor listings. */
+public record MarketplaceResponse(List<LaborListing> labors) {
 
     /** @param area part of town and city, null when the address does not tell. The full address stays private. */
     public record LaborListing(
             Long workerId,
+            String username,
             String fullName,
             List<Category> skills,
             String area,
@@ -22,20 +20,5 @@ public record MarketplaceResponse(
             String profileImageUrl,
             double averageRating,
             int totalReviews
-    ) {}
-
-    public record EquipmentListing(
-            Long id,
-            String name,
-            String categoryName,
-            String description,
-            String ownerName,
-            String ownerArea,
-            BigDecimal hourlyRate,
-            BigDecimal dailyRate,
-            BigDecimal weeklyRate,
-            boolean operatorIncluded,
-            boolean deliveryAvailable,
-            String status
     ) {}
 }

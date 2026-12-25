@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -33,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class WorkRequestService {
 
+    private static final Logger log = LoggerFactory.getLogger(WorkRequestService.class);
     private static final int LIST_LIMIT = 30;
     private static final ZoneId BANGLADESH = ZoneId.of("Asia/Dhaka");
     private static final Duration MAX_LISTED_TIME = Duration.ofHours(12);
@@ -153,7 +156,7 @@ public class WorkRequestService {
         return new WorkRequestResponse(requestId, "CONFIRMED");
     }
 
-    /** Also confirmed work, until it starts. A paid advance is split then. */
+    /** Also confirmed work, until the worker starts it. A paid advance is split then. */
     @Transactional
     public WorkRequestResponse cancel(Long customerId, Long requestId, CancelRequest why) {
         requireActive(userRepository, customerId, UserRole.CUSTOMER);
@@ -186,12 +189,30 @@ public class WorkRequestService {
         }
     }
 
+    /**
+     * The worker did not press start in time, so the customer gets all of the advance back. It counts like a
+     * cancellation of the worker in the ranking. Nobody checks the report, that is a decision of the product owner.
+     */
+    @Transactional
+    public WorkRequestResponse reportNoShow(Long customerId, Long requestId) {
+        requireActive(userRepository, customerId, UserRole.CUSTOMER);
+        Booking booking = workRequestRepository.cancelNoShow(requestId, customerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "This is not possible for this work now"));
+        notifications.notify(customerId, Type.WORKER_NO_SHOW, workerName(booking), requestId);
+        notifications.notify(booking.workerId(), Type.MARKED_NO_SHOW, booking.area(), requestId);
+        payouts.splitAdvance(booking, false);
+        if (booking.jobPostId() != null) {
+            jobPostRepository.withdraw(booking.jobPostId(), booking.workerId());
+        }
+        return new WorkRequestResponse(requestId, "CANCELLED");
+    }
+
     private void saveReason(Long requestId, CancelRequest why, UserRole side) {
         if (!why.reason().isFor(side)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "This reason is for the other side");
         }
         workRequestRepository.saveCancelReason(
-                requestId, why.reason(), why.reason() == CancelRequest.Reason.OTHER ? why.note().trim() : null);
+                requestId, why.reason().name(), why.reason() == CancelRequest.Reason.OTHER ? why.note().trim() : null);
     }
 
     /**
@@ -215,16 +236,32 @@ public class WorkRequestService {
         User user = requireActive(userRepository, userId, role);
         Optional<Booking> agreed = workRequestRepository.complete(requestId, userId);
         if (agreed.isPresent()) {
-            Booking booking = agreed.get();
-            notifications.notify(booking.customerId(), Type.WORK_COMPLETED, workerName(booking), requestId);
-            notifications.notify(booking.workerId(), Type.WORK_COMPLETED, booking.area(), requestId);
-            payouts.payOutAdvance(booking, workRequestRepository.findReceipt(requestId).bill());
+            afterCompletion(agreed.get());
             return new WorkRequestResponse(requestId, "COMPLETED");
         }
         Booking booking = workRequestRepository.submitCompletion(requestId, userId)
                 .orElseThrow(WorkRequestService::cannotComplete);
         notifications.notify(otherSide(booking, role), Type.COMPLETION_SUBMITTED, user.getFullName(), requestId);
         return new WorkRequestResponse(requestId, "CONFIRMED");
+    }
+
+    private void afterCompletion(Booking booking) {
+        notifications.notify(booking.customerId(), Type.WORK_COMPLETED, workerName(booking), booking.id());
+        notifications.notify(booking.workerId(), Type.WORK_COMPLETED, booking.area(), booking.id());
+        payouts.payOutAdvance(booking, workRequestRepository.findReceipt(booking.id()).bill());
+    }
+
+    /** Silence counts as a yes after some hours. Each booking on its own, so one that fails does not stop the others. */
+    @Scheduled(fixedDelay = 60_000)
+    public void completeUnanswered() {
+        for (Long requestId : workRequestRepository.findUnansweredCompletions()) {
+            try {
+                transaction.executeWithoutResult(status ->
+                        workRequestRepository.completeUnanswered(requestId).ifPresent(this::afterCompletion));
+            } catch (RuntimeException ex) {
+                log.error("Could not complete request {}", requestId, ex);
+            }
+        }
     }
 
     /** The answer when the other side says it is done but it is not. */
