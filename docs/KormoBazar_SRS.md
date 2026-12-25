@@ -2,7 +2,7 @@
 
 ## Software Requirements Specification (SRS)
 
-**Version:** 0.5  
+**Version:** 0.7  
 **Status:** Revised implementation baseline  
 **Project type:** Location-based, two-sided digital marketplace  
 **Primary platforms:** Mobile-first responsive web application / Progressive Web App (PWA)
@@ -15,7 +15,7 @@ KormoBazar is a location-based marketplace that connects customers with workers 
 
 The platform's core value is reliable location-based matching, scheduling, booking, double-booking prevention, communication, and payment handling.
 
-The first release prioritizes labor hiring and the booking lifecycle. Machinery rental and advanced home-service workflows are retained as future scope and must not delay the MVP.
+The first release prioritizes labor hiring and the booking lifecycle. Machinery rental is being built now by decision of the product owner, see Section 16. Advanced home-service workflows are retained as future scope and must not delay the MVP.
 
 ## 2. Product Scope
 
@@ -25,7 +25,7 @@ The first release prioritizes labor hiring and the booking lifecycle. Machinery 
 |---|---|---|
 | Labor | Daily, short-term, and advance worker hiring | MVP |
 | Home services | Plumbers, electricians, cleaners, AC mechanics, housekeepers, etc. | Later phase, using the provider foundation |
-| Machinery | Tractors, harvesters, excavators, and other rentable equipment | Later phase |
+| Machinery | Tractors, harvesters, excavators, tools, and other rentable equipment | In progress, Section 16 |
 
 ### 2.2 User capabilities
 
@@ -35,7 +35,7 @@ A user has one account. The account type is chosen at signup: Customer or Worker
 |---|---|
 | Customer | Searches for providers, posts jobs, requests workers, and manages bookings |
 | Worker / service provider | Creates a provider profile, publishes services, sets availability, and accepts work |
-| Machinery owner | Publishes machines and manages rental requests; added to a customer account after an approved application; later phase |
+| Machinery owner | Any customer or worker who publishes a machine and manages its rental requests. No approval is needed |
 | Admin | Manages accounts, listings, bookings, policies, reports, and disputes |
 
 Worker and home-service provider are one account type, shown to users as Worker.
@@ -43,10 +43,10 @@ Worker and home-service provider are one account type, shown to users as Worker.
 Capability combinations:
 
 - A customer account cannot also work as a worker.
-- A customer may later become a customer and machinery owner on the same account. See Section 16.1.
+- Customers and workers can both rent out machines on their own account. Only customers can rent a machine. See Section 16.1.
 - Machinery owner cannot be selected at signup.
 
-**Operator policy:** An operator is a person assigned to operate a rented machine. Whether an operator must have a separate KormoBazar account, or may be managed under the machinery owner's listing, is **OPEN** and must be decided before machinery implementation.
+**Operator policy:** An operator is a person who operates a rented machine. The owner offers and arranges the operator, who needs no KormoBazar account.
 
 ## 3. Goals
 
@@ -82,7 +82,7 @@ The first usable release must include:
 
 ### 4.2 Later releases, not MVP blockers
 
-- Machinery listings, rental booking, operator assignment, security deposits, inspections, and damage claims.
+- Machinery deposits, inspections, and damage claims. Listings and rental booking are built, see Section 16.
 - Advanced recurring home-service schedules and category-specific capacity rules.
 - Group booking enhancements and group chat.
 - AI-assisted search and job-description generation.
@@ -136,13 +136,16 @@ Do not introduce microservices. Use a modular monolith in Spring Boot. Do not ad
 ### 6.1 Registration and authentication
 
 - Users register and sign in with email and password.
-- The signup form asks for name, email, password, and account type (Customer or Worker). The system generates the username.
+- The signup form asks for name, email, password, and account type (Customer or Worker). The first username is the part of the email before the "@", with a number behind it when it is taken. An email name that is too short or only a number gets a generated username.
+- Users can change their username in the profile. No two accounts share one. It has 3 to 30 small letters, numbers, dots or underscores, with at least one letter. Links to a worker use the username.
 - Phone number and address are added later from the profile.
 - Phone number is required before a worker goes online or applies for work. It is not verified by OTP, because SMS has a cost.
 - Email is verified through a link sent to the account email.
 - A forgotten password is reset through an emailed link that works once and for 30 minutes. It signs the user out everywhere.
 - Emails are sent only for email verification, password reset, a paid advance booking, and the customer's invoice after completed work. All other news uses in-app and push notifications.
 - Workers can add service categories later without creating another account.
+- Customers and workers can delete their account after a confirmation. It cannot be undone. Name, email, phone, bKash number, photo, address, location, messages, notifications and own posts are removed from the database. Completed work and payment records stay for the other side, without a name, contact details or exact address.
+- An account cannot be deleted while work is held, waiting for payment or confirmed, or while money waits for a bKash number.
 - Backend authorization must enforce account capabilities and permissions.
 - Rate-limit login endpoints. Initial login default: 5 attempts per email in 15 minutes, tune after testing.
 
@@ -183,6 +186,8 @@ A gig includes:
 - Relevant photos.
 - Status: active, paused, or hidden.
 
+A provider can edit, pause, or permanently delete an own gig. Bookings already made from it are not affected.
+
 Customers can browse gigs, filter results, view provider details, and request a booking.
 
 ### 7.2 Customer job posts
@@ -196,7 +201,13 @@ A job post includes:
 - Start date, duration, and working hours.
 - Proposed wage or budget.
 - Optional requirements.
-- Status: open, partially filled, filled, cancelled, or expired.
+- Status: open, partially filled, filled, waiting for a new time, cancelled, or expired.
+
+One post takes at most 50 workers. A booked worker takes one place, and the place opens again when that booking is cancelled or expires. Completed work keeps its place. A full post is not shown to workers.
+
+When the start time passes with free places, the post is hidden from workers and the customer is asked for a new start time or to close it. A new time keeps the duration, and waiting applicants are notified. Workers who are already booked keep their own time. Without an answer the post expires 12 hours after its start time (initial default).
+
+A provider's own service stays visible while the provider is working. Only the booked time is blocked in the calendar.
 
 Providers can discover relevant job posts and apply. A job application does not itself reserve the provider's availability.
 
@@ -220,6 +231,7 @@ Providers use an explicit **Go Online / Go Offline** control.
 - A provider whose app has been closed for a configured time (initially 60 minutes) goes offline automatically.
 - Offline means the provider does not receive new real-time requests.
 - Logging in does not automatically mean the provider is online.
+- The map on the customer home shows only workers who are online within the matching radius (initially 20 km), at rounded places, with a separate pin for each kind of work.
 - A provider may remain visible in static marketplace search while offline, but must not be labelled immediately available.
 - A provider may be online but unavailable for a specific date/time due to a booking or temporary hold.
 
@@ -326,7 +338,7 @@ The MVP supports real-time and advance labor bookings. Their confirmation rules 
 8. On customer confirmation, the temporary hold becomes a confirmed booking.
 9. If the customer does not confirm before the hold expires, the system expires the pending request and releases the slot.
 10. Parties communicate and perform the work. The provider presses "Start work" at the place of work, at most one hour before the booked time. See Section 12.5.
-11. Either party submits task completion after the work has started. The other party is asked right away, on any screen. The booking is completed only when they confirm it. If they answer that the work is not done, the first party is notified and either party can submit it again.
+11. Either party submits task completion after the work has started. The other party is asked right away, on any screen. The booking is completed only when they confirm it. If they answer that the work is not done, the first party is notified and either party can submit it again. Without an answer the booking is completed 12 hours after the submission.
 12. Both parties may rate each other after completion.
 
 **Real-time payment rule:** No advance booking payment is required for the initial real-time labor flow. Any later payment/settlement is recorded according to the agreed payment method. The booking must not remain unconfirmed merely because no advance payment is collected.
@@ -498,7 +510,7 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 
 - Customer cancels a confirmed advance booking: of the BDT 500, 200 go back to the customer, 200 go to the provider and 100 stay with KormoBazar. The amounts are configurable.
 - Provider cancels a confirmed advance booking: the customer gets the full BDT 500 back. No replacement search starts.
-- Confirmed work can be cancelled until its start time. Real-time work, and work booked to start right away, can be cancelled for one hour after its start. Nobody can cancel after the provider has pressed "Start work". Nobody can cancel once one side has said that the work is done.
+- Either side can cancel confirmed work until the provider has pressed "Start work" at the place of work, also after the booked start time. Nobody can cancel once one side has said that the work is done.
 
 ### 13.3 Real-time cancellation
 
@@ -510,22 +522,23 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 
 ### 13.4 No-show reporting and verification
 
-No-show handling must be evidence-based. The initial workflow is:
+**Provider does not come (product owner decision, replaces the earlier review workflow):**
 
-1. The affected party reports a suspected no-show against a specific booking.
-2. The reporter selects who did not attend and provides the time, a reason, and optional supporting evidence.
-3. The other party receives a notification and an opportunity to respond.
-4. The report remains **Pending Review** until the other party responds or the response window expires.
-5. Admin or an authorized moderator reviews disputed reports and records the decision and reason.
-6. Only a verified report may affect reliability scores or trigger account restrictions.
+1. The provider must press "Start work" within 100 m of the place of work.
+2. If the booked start time has passed without it, the customer sees the button "The worker did not come". Work that was booked to start right away, and real-time work, shows it one hour after the start (initial default).
+3. Pressing it cancels the booking at once, without a review, also when the provider was there but forgot to press "Start work".
+4. A paid advance goes back to the customer in full. The provider gets nothing.
+5. It counts like a cancellation by the provider in the internal ranking (Section 9.2). The public star rating does not change.
+6. The customer is asked to book another provider from the marketplace. No replacement search starts. The place in a job post opens again.
+7. The provider is notified.
 
-A report alone must not automatically penalize the other party. Exact grace period, evidence requirements, response window, and penalty levels are **OPEN** and must be configurable.
+**Customer does not come:** a review workflow is not built yet. Such a report must not automatically penalize the customer.
 
 ### 13.5 Reliability
 
 Maintain a reliability record based on completed jobs, verified cancellations, verified no-shows, disputes, and feedback.
 
-Keep public star ratings separate from internal reliability and dispatch signals. Unverified allegations must not reduce a user's reliability score.
+Keep public star ratings separate from internal reliability and dispatch signals. Unverified allegations must not reduce a user's reliability score, except a provider no-show under Section 13.4.
 
 ### 13.6 Replacement workflow
 
@@ -572,7 +585,14 @@ Critical notifications must be stored so users can see them after reconnecting.
 - SMS fallback is deferred and requires a provider/cost decision. Keep notification delivery modular so SMS can be added later.
 - Users may configure non-essential notification preferences. Critical booking/payment notifications must remain visible.
 
-### 14.3 Communication
+### 14.3 Live location on the way
+
+- From one hour before the booked start until the provider presses "Start work", the customer of a confirmed booking sees on a map where the provider is and the way that is left.
+- The provider's app sends the location every 5 seconds while it is open, and tells the provider about it. A browser stops this while the phone is locked.
+- After 15 seconds without a new location, the customer is told that the provider may be offline. The last known place stays on the map.
+- Only that customer can see it. Only the last place is kept, in memory for about an hour, never in the database.
+
+### 14.4 Communication
 
 - Customer and provider can communicate after the applicable booking confirmation/contact-unlock condition.
 - Messages must be associated with a booking or job.
@@ -591,91 +611,97 @@ Critical notifications must be stored so users can see them after reconnecting.
 - Admin can review reported content.
 - Rating and reliability score must remain separate.
 
-## 16. Machinery Rental, Later Phase
+## 16. Machinery Rental
 
-Machinery rental is not part of the MVP. The following requirements are retained for a later release and must not delay labor booking.
+The rules in this section are decisions of the product owner. They replace the earlier draft with an approved owner application, a counter-offer, and a BDT 2,000 deposit.
 
-### 16.1 Machinery owner application and listing
+| Part | Status |
+|---|---|
+| Listings, search, calendar, requests, offers, cancellation (16.1 to 16.4) | Built |
+| Chat, handover and return (16.6), late return amounts (16.7), ratings (16.8) | Built |
+| Deposit (16.5), collecting the late fine | Next |
+| Damage reports and appeals (16.9) | Needs the admin panel |
 
-The customer area shows a locked machinery owner option. A customer who owns machinery applies with machine photos and details. After approval, the same account becomes both customer and machinery owner. The review process and required details are **OPEN**.
+### 16.1 Owners and listings
 
-A listing includes machine name/category, description, photos, owner, location, rental price and unit, availability, delivery option/fee, operator availability/fee, condition, and specifications.
+- Customers and workers can rent out machines. No admin approval is needed.
+- Only customers can rent a machine, from another customer or from a worker. Nobody can rent an own machine.
+- Required: 1 to 5 photos, category, name, condition, rent, and location. The gallery is allowed for listing photos. The owner also needs a phone number in the profile.
+- The location is the one saved in the profile unless the owner chooses another one.
+- The owner chooses rent by the day (default) or by the hour.
+- Optional: a description, and an operator with an own fee for the same unit.
+- The category is chosen from a short list of groups: vehicles and heavy machines, farming, construction, tools, power and others. The owner writes the kind of machine, such as a grinder, in the name.
+- One listing is one machine.
+- Customers see only the area until the rental is confirmed.
+- An owner can change a listing at any time. Requests that were already sent keep their price. A machine with a confirmed rental cannot be removed.
 
-### 16.2 Operator options
+### 16.2 Operator
 
-The owner may offer:
+- The renter decides whether to take the operator. The fee is only added when the renter chooses it.
+- Without an operator in the listing, the choice is shown but disabled, with a text that the machine comes without one.
 
-- Machine only.
-- Machine with operator.
-- Both options.
+### 16.3 Search, requests, and offers
 
-If selected, operator cost is quoted separately and operator availability must be checked. The operator account/assignment policy remains **OPEN** as described in Section 2.2.
+- A customer with a saved location sees machines within 20 km (initial default), nearest first. Without a saved location the newest machines are shown.
+- The calendar shows the days that are taken. A rental by the day starts and ends at midnight in Bangladesh, takes at most 30 days, and can also start today. A rental by the hour takes at most 24 hours. Both start at most 60 days ahead (initial defaults).
+- The renter asks at the full price or offers a lower total. The owner always has to accept, also at the full price.
+- The owner can only accept or decline. Only the renter can propose a price, and can send a new request after a decline.
+- A request does not reserve the machine. Accepting it does, and the database prevents overlapping rentals. Other requests for the same time are declined and their renters notified.
+- A request without an answer expires after 24 hours, at the latest at the start of the rental, or at the end of the first day for rent by the day (initial defaults).
+- After acceptance both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
 
-### 16.3 Machinery offers and booking
+### 16.4 Cancellation
 
-- Customer can accept the asking price or submit a price offer.
-- Owner can accept, reject, or counter the offer.
-- Sending an offer does not reserve the machine.
-- The rental price and terms become fixed only after both parties agree.
-- Booking confirmation and reservation must use atomic conflict prevention.
+- Both sides must give a reason. A renter can withdraw a request that has no answer yet at no cost.
+- **Renter cancels a confirmed rental:** the deposit is split into BDT 200 for the owner, BDT 200 back to the renter, and BDT 100 for KormoBazar. Until the deposit is built, nothing is charged.
+- **One side does not come:** when the first day has passed without a handover, or the first hour for rent by the hour, the other side can report it. The rental is cancelled at once and it counts like a cancellation by the side that did not come. The one who reports gets no penalty.
+- A rental without a handover or a report is closed one day after its end, without a penalty for anyone (initial default).
+- **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full.
+- Below 10 km the account is banned, and the owner can appeal to an admin. Until the admin panel exists, the owner is only blocked from renting out machines and from accepting requests, because nobody could lift a ban of the whole account.
 
-### 16.4 Machinery security deposit
+### 16.5 Deposit
 
-- A **BDT 2,000 refundable security deposit** is the initial proposed amount.
-- The booking must first be confirmed.
-- The deposit is collected **after booking confirmation but before machine handover**.
-- Do not collect the deposit before booking confirmation.
-- Deposit payment must be verified before handover.
-- The deposit is separate from rental price, operator fee, and delivery fee.
-- Rental charges may be online or cash according to agreed terms. The deposit must use a verifiable online payment flow.
+- After the owner accepts, the renter has 20 minutes to pay BDT 500 online. The machine is blocked for others during this time. Without the payment the booking ends and the machine is free again.
+- The payment must be verified on the backend before the rental is confirmed.
+- Without damage, the deposit counts towards the rent. The renter pays BDT 500 less to the owner, and the system gives the BDT 500 to the owner.
+- When the whole rent is below BDT 500, the renter gets the rest of the deposit back. After a late return, the rent for the extra time and the fine are taken off first.
+- With reported damage, an admin decides about the deposit (Section 16.9).
+- The rest of the rent is paid in cash.
+- KormoBazar takes nothing from a rental that goes well. It only gets BDT 100 when the renter cancels (Section 16.4) and the fine for a late return (Section 16.7).
 
-### 16.5 Handover, return, and damage claims
+### 16.6 Handover and return
 
-- Record timestamped photos at handover.
-- Record a second set of timestamped photos at return, using comparable views where practical.
-- Owner may report suspected damage and attach evidence.
-- Customer must be notified and allowed to respond, upload evidence, or dispute the claim.
-- An owner's report alone must not trigger a deduction.
-- Disputed claims require admin/moderator review.
-- Reviewer records decision, reason, evidence reviewed, and approved deduction.
-- Deduction must reflect assessed damage and cannot exceed the deposit.
-- Normal wear and tear is not customer-caused damage.
-- If no claim is raised within the configured inspection period, release the full deposit for refund.
-- Example: for an approved BDT 300 deduction from a BDT 2,000 deposit, refund BDT 1,700.
-- Any claim above the deposit requires a separate agreement or dispute process; do not charge it automatically.
-- AI photo comparison is deferred and must never make the final deduction decision automatically.
+- **Handover:** from the day of the rental on, the owner takes 4 photos of the machine: front, back, side, and meter or marks. Only then can "handed over" be pressed. The renter confirms that the machine was received, and the rental does not start without that. A machine that is still with an earlier renter cannot be handed over.
+- **Return:** the renter takes the same 4 photos. Only then can "returned" be pressed. The owner confirms, or says that the machine is not back. Without an answer the return is completed after 12 hours.
+- These photos must be taken live with the camera inside the app. Photos from the gallery are not accepted. The server adds the time.
+- A web app cannot fully prevent a manipulated upload, so the photos are evidence and not proof.
 
-### 16.6 Machinery states
+### 16.7 Late return
 
-The later-phase machinery workflow must represent at least:
+- The renter pays the total rent divided by the booked days for every extra day, plus a fine of BDT 100 once per rental. The owner gets the rent for the extra time and KormoBazar gets the fine. Rent by the hour works the same way with hours.
+- A day or hour that has started counts in full. The time stops when the renter submits the return.
+- Both sides are notified when a machine is overdue. An overdue machine stays taken in the calendar, and the next renter gets it only after it is back.
+- The app shows these amounts. Collecting the fine comes with the deposit.
+- KormoBazar keeps the fine from the BDT 500 deposit and never relies on cash for it. The owner then gets BDT 400 from the deposit, and the renter pays the owner everything else in cash, including the BDT 100 that is missing from the deposit.
+- Example: rent BDT 2,000 for 2 days, returned 1 day late. The renter owes 2,000 + 1,000 + 100 = BDT 3,100. The deposit covers 500, so the renter pays BDT 2,600 in cash. The owner gets 400 + 2,600 = BDT 3,000 and KormoBazar gets BDT 100.
 
-- Listed / Available.
-- Rental Requested.
-- Offer Pending, where applicable.
-- Booking Confirmed.
-- Deposit Pending.
-- Ready for Handover.
-- Handed Over.
-- In Use.
-- Return Submitted.
-- Under Inspection.
-- Damage Claim Pending, where applicable.
-- Deposit Refund Pending.
-- Returned / Closed.
-- Cancelled.
-- Disputed.
+### 16.8 Ratings
 
-Only valid transitions are allowed. Record actor, timestamp, and evidence for handover, return, and inspection transitions.
+- After a completed rental both sides can rate each other once with 1 to 5 stars.
+- A machine shows the average of its renters. Both sides of a rental see the average of the other one.
+- These ratings are separate from the ratings of work, so a machine does not change the rating of a worker.
 
-### 16.7 Dispatch and customer no-show
+### 16.9 Damage
 
-- Before owner dispatch/travel, ask customer to reconfirm readiness.
-- Show delivery/dispatch fee and no-show/cancellation terms before confirmation.
-- Owner may submit a no-show/dispatch-cost claim with evidence if customer does not appear after dispatch begins.
-- Do not automatically pay the owner or deduct an arbitrary amount.
-- Disputed claims require admin/moderator review.
-- Dispatch charges must remain separate from the refundable security deposit.
-- Reconfirmation timeout, inspection period, dispatch fee, and cancellation/refund windows must be configurable.
+- If the handover and return photos differ, the owner can report it to an admin.
+- The admin compares both sets of photos and decides. The decision and its reason are recorded.
+- Normal wear is not damage. AI must never make the final decision.
+
+### 16.10 States
+
+- Built: requested, confirmed, handover submitted, in use, return submitted, completed, declined, cancelled, expired.
+- Later: awaiting deposit, disputed.
+- Every change is recorded with the actor, the time, and the reason of a cancellation.
 
 ## 17. Home Services, Later Phase
 
@@ -807,8 +833,7 @@ Build these as modules inside one Spring Boot modular monolith.
 
 ### 22.2 Later-phase modules
 
-- Machinery Listings and Rental.
-- Operator Assignment.
+- Machinery Listings and Rental (built, Section 16).
 - Machinery Deposits and Inspections.
 - Advanced Home-Service Scheduling.
 - Group Conversation and Chat enhancements.
@@ -856,17 +881,11 @@ The detailed ERD will be produced after the MVP requirements are approved.
 
 ### 23.2 Later-phase entities
 
-- Machinery
-- MachineryAvailability
-- MachineryOffer
-- MachineryBooking
-- MachineryOperatorAssignment
-- MachineryHandoverInspection
-- MachineryReturnInspection
-- MachineryDamageClaim
-- MachineryDamageEvidence
-- MachineryDeposit
-- MachineryDispatchClaim
+- Machine, MachinePhoto (built)
+- MachineRental, MachineRentalHistory (built)
+- MachineRentalPhoto, MachineRentalReview (built)
+- MachineDamageReport
+- MachineDeposit
 - RecurringSchedule
 - Verification
 - DemandInsight
@@ -877,7 +896,7 @@ The exact relationship between Booking and BookingProvider must be finalized in 
 
 ## 24. Important Business Rules
 
-1. An account is either Customer or Worker. A customer can also become a machinery owner after approval, but cannot work as a worker.
+1. An account is either Customer or Worker. Both can rent out machines, but only customers can rent one. A customer cannot work as a worker.
 2. Worker and home-service provider are the same account type.
 3. Logging in does not automatically mean online.
 4. Online does not automatically mean available for every date/time.
@@ -895,11 +914,11 @@ The exact relationship between Booking and BookingProvider must be finalized in 
 16. Provider payout and platform commission are OPEN business decisions.
 17. Provider cancellation of a confirmed advance booking returns the full booking payment. Only real-time bookings start a replacement search.
 18. Customer cancellation of a confirmed advance booking follows the split in Section 13.2.
-19. No-show allegations must be reviewed; an unverified report must not automatically penalize a user.
+19. A provider who has not pressed "Start work" in time can be marked as a no-show by the customer (Section 13.4), and a side of a machine rental that did not come by the other side (Section 16.4). Other no-show allegations must be reviewed and must not automatically penalize a user.
 20. Payment callbacks must be verified and idempotent.
-21. Machinery rental is later-phase scope.
-22. Machinery deposit, if implemented, is collected after booking confirmation and before handover.
-23. Machinery damage deductions require the defined evidence and review process.
+21. The owner of a machine must accept every rental request. Confirmed rentals of one machine can never overlap.
+22. The machinery deposit is BDT 500, is paid before handover, and counts towards the rent when there is no damage.
+23. Only an admin decides about reported machinery damage, from the handover and return photos.
 24. AI cannot bypass core backend business rules or make final dispute/payment decisions.
 
 ## 25. Implementation Roadmap
@@ -965,13 +984,12 @@ The exact relationship between Booking and BookingProvider must be finalized in 
 
 ### Phase 7: Machinery and Advanced Home Services
 
-- Machinery listings and availability.
-- Offers and rental booking.
-- Operator assignment, after operator-account policy is decided.
-- Machinery deposit collection after booking confirmation.
+- Machinery listings, availability, offers, and rental booking (built).
+- Chat, handover, return, and ratings of rentals (built).
+- Machinery deposit.
 - Handover and return photo inspections.
 - Damage claims and admin/moderator review.
-- Configurable machinery cancellation and no-show/dispatch policies.
+- Late fine and appeals of blocked owners.
 - Recurring home-service schedules and capacity rules.
 
 ### Phase 8: Advanced Features
@@ -1005,13 +1023,13 @@ Do not start a later phase until the previous phase's acceptance criteria pass.
 16. Provider cancellation of a real-time booking starts the replacement workflow.
 17. Customer and provider receive the required in-app booking/payment notifications.
 18. A job post can receive applications and the customer can review them.
-19. A no-show report can be submitted, answered, and reviewed without automatic penalty based on an allegation alone.
+19. A customer can mark a provider who did not start in time as a no-show, gets the full advance back, and the provider ranks lower.
 20. A valid completed booking enables mutual reviews.
 21. Admin actions and important booking/payment changes are auditable.
 
 ### 26.2 Later-phase acceptance tests
 
-Machinery and advanced home-service acceptance tests must be added before those modules are implemented. At minimum, machinery tests must verify that the BDT 2,000 deposit is collected only after booking confirmation and before handover, handover/return photos are recorded, disputed damage claims receive review, and only approved deductions are applied.
+Machinery and advanced home-service acceptance tests must be added before those modules are implemented. At minimum, machinery tests must verify that the BDT 500 deposit is verified before handover, handover/return photos are recorded, reported damage is decided by an admin, and confirmed rentals never overlap.
 
 ## 27. Open Business and Policy Decisions
 
@@ -1030,14 +1048,15 @@ Do not invent answers to these items. Keep relevant implementation configurable 
 | Search radius | Initial default 5 km, expand by 5 km up to 20 km; tune by category/area |
 | Matching weights | Configurable; finalize after realistic testing |
 | SMS provider and cost | **OPEN:** Select provider and decide which events require SMS |
-| No-show grace/response window | **OPEN:** Define evidence, grace period, response window, and penalties |
-| Task completion dispute window | **OPEN:** Define customer response period and escalation |
+| No-show grace/response window | Provider: decided, Section 13.4. Customer: **OPEN:** Define evidence, grace period, response window, and penalties |
+| Task completion dispute window | The other party has 12 hours to answer, then the booking is completed. **OPEN:** Escalation of a disputed completion |
 | Provider payout and refund reconciliation | **OPEN:** Define production settlement and failure handling |
-| Machinery owner application | **OPEN:** Required details, reviewer, and approval criteria |
-| Operator account policy | **OPEN:** Separate operator account or owner-managed assignment |
-| Machinery deposit | Proposed BDT 2,000; confirm before machinery release |
-| Machinery inspection period | **OPEN:** Admin-configurable period |
-| Machinery cancellation/no-show policy | **OPEN:** Time windows, fees, and refund rules |
+| Machinery owner application | Decided: no approval, customers and workers can rent out. See Section 16.1 |
+| Operator account policy | Decided: arranged by the owner, no operator account. See Section 16.2 |
+| Machinery deposit | Decided: BDT 500 within 20 minutes after the owner accepts. See Section 16.5 |
+| Machinery inspection period | Decided: a return without an answer is completed after 12 hours. See Section 16.6 |
+| Machinery cancellation | Decided, also when one side does not come. See Section 16.4 |
+| Machinery late fine | Decided: BDT 100 once per rental, for KormoBazar, kept from the deposit. See Section 16.7 |
 | NID verification | **OPEN:** Which categories require it and how it is reviewed |
 | Long-term service capacity | Later phase; define provider schedule/capacity rules |
 
@@ -1065,4 +1084,4 @@ Treat this SRS as the product requirements baseline.
 
 ---
 
-**Document note:** SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.
+**Document note:** SRS v0.7 adds chat, handover, return, late return, and ratings of machinery rental. SRS v0.6 replaces the draft of machinery rental with the decisions of the product owner. SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.

@@ -25,7 +25,7 @@ Follow KormoBazar SRS. Enforce security in the backend and database. Frontend re
 ## Authorization
 - Enforce authorization on every protected HTTP endpoint and WebSocket destination/action.
 - Check capability and resource ownership. Having customer/provider capability does not grant access to another user's resources.
-- An account is either Customer or Worker. Worker covers home services. A customer may also become a machinery owner after approval, but cannot work as a worker.
+- An account is either Customer or Worker. Worker covers home services. Both may rent out machines without approval, but only customers rent them. A customer cannot work as a worker.
 - Admin operations require explicit admin authorization.
 - Do not rely on hidden buttons, route guards, client-side role checks, or request-supplied user IDs as proof of permission.
 - Chat access follows booking/job association and conversation membership.
@@ -61,7 +61,8 @@ Follow KormoBazar SRS. Enforce security in the backend and database. Frontend re
 - NID verification is later-phase and its exact policy is OPEN. Do not assume NID is mandatory for every category.
 - Never expose NID numbers or verification documents publicly.
 - Restrict complaints, no-show reports, payment records, and uploaded evidence to relevant parties and authorized reviewers.
-- Unverified no-show allegations must not automatically penalize users or reduce reliability.
+- A no-show report is only accepted by the server after the booked time and without a recorded start or handover. Other unverified allegations must not automatically penalize users.
+- Handover and return photos of a machine are evidence. Only the two sides of the rental, and later an admin, may see them.
 
 ## Realtime, uploads, and operations
 - Authenticate and authorize WebSocket connections, subscriptions, and message actions.

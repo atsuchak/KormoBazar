@@ -10,8 +10,8 @@ Follow KormoBazar SRS as the product requirements source of truth.
 ## Architecture
 - Use Java and Spring Boot in a modular monolith. Do not introduce microservices.
 - Keep clear module boundaries: Identity and Access, User Profiles, Provider Profiles/Skills/Gigs, Job Posts/Applications, Presence/Availability, Geospatial Search, Matching/Dispatch, Booking/Scheduling, Payments/Refunds, Notifications, Ratings/Reliability, Complaints, and Admin Audit.
-- Implement MVP scope before later-phase modules.
-- Do not introduce Redis, STOMP, Docker, SMS, AI, machinery rental, advanced home-service scheduling, or analytics unless approved for the relevant phase. Redis and STOMP are optional in the SRS.
+- Implement MVP scope before later-phase modules. Machinery rental is approved, build it as written in SRS Section 16.
+- Do not introduce Redis, STOMP, Docker, SMS, AI, advanced home-service scheduling, or analytics unless approved for the relevant phase. Redis and STOMP are optional in the SRS.
 - Use Spring Security, Bean Validation, and Spring Data JPA/Hibernate if JPA is selected for PostgreSQL access.
 
 ## API and application structure
@@ -25,7 +25,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Do not describe deterministic rule-based matching as AI-powered.
 
 ## Accounts and permissions
-- An account is either Customer or Worker. Worker covers home services. A customer may also become a machinery owner after approval, but cannot work as a worker.
+- An account is either Customer or Worker. Worker covers home services. Both may rent out machines without approval, but only customers rent them. A customer cannot work as a worker.
 - Worker and home-service provider are one provider capability.
 - Login does not automatically set provider presence to Online.
 - Enforce account status, capability, ownership, and resource-level permissions on every protected operation.
@@ -57,7 +57,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Group jobs track each provider allocation independently. Group payment amount and partial-group refund behavior are OPEN.
 - Provider cancellation of a confirmed advance booking triggers the applicable refund and replacement workflow.
 - Customer cancellation policy is proposed and requires approval before production enforcement.
-- No-show reports require response/review. An unverified allegation must not automatically affect reliability or restrict an account.
+- When the other side did not come after the booked time, the report cancels at once and counts like a cancellation of that side (user decision, for workers and for machine rentals). Every other allegation needs a response or review before it affects anyone.
 
 ## Payments and notifications
 - Use SSLCommerz sandbox initially.

@@ -14,7 +14,7 @@ Follow KormoBazar SRS. The database is part of the correctness boundary for book
 - Use PostgreSQL with PostGIS.
 - Use spatial geography/geometry fields and appropriate spatial indexes for nearby-provider search.
 - Keep the application as a modular monolith. Do not introduce a separate database per module or microservice.
-- Machinery rental, advanced recurring schedules, and other later-phase entities must not delay MVP schema work.
+- Machinery rental is approved and uses its own tables in the same database (SRS Section 16). Advanced recurring schedules and other later-phase entities must not delay MVP schema work.
 - Flyway is optional in the SRS. If adopted, use ordered, versioned migrations. Do not assume it is installed until decided.
 
 ## Schema design

@@ -20,6 +20,7 @@ public record MatchingProperties(
         int presenceTimeoutSeconds,
         int autoOfflineMinutes,
         int bookingReplyHours,
+        int completionReplyHours,
         int advanceAmount,
         int cancelCustomerShare,
         int cancelWorkerShare,
