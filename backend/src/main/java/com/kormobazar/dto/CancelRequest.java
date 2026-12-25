@@ -29,6 +29,16 @@ public record CancelRequest(@NotNull Reason reason, @Size(max = 300) String note
         WORK_IS_DIFFERENT(UserRole.WORKER),
         CUSTOMER_UNREACHABLE(UserRole.WORKER),
         CUSTOMER_ASKED(UserRole.WORKER),
+        /** Machine rental, the renter is always a customer. */
+        RENT_NOT_NEEDED(UserRole.CUSTOMER),
+        RENT_OTHER_TIME(UserRole.CUSTOMER),
+        FOUND_OTHER_MACHINE(UserRole.CUSTOMER),
+        OWNER_UNREACHABLE(UserRole.CUSTOMER),
+        OWNER_ASKED(UserRole.CUSTOMER),
+        MACHINE_BROKEN(UserRole.MACHINE_OWNER),
+        MACHINE_NEEDED(UserRole.MACHINE_OWNER),
+        RENTER_UNREACHABLE(UserRole.MACHINE_OWNER),
+        RENTER_ASKED(UserRole.MACHINE_OWNER),
         OTHER(null);
 
         private final UserRole side;
