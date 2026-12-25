@@ -8,7 +8,8 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/s
 import { Avatar } from "@/components/customer/Avatar";
 import { BackLink } from "@/components/customer/BackLink";
 import { useCustomer } from "@/components/customer/CustomerProvider";
-import { jobStatus } from "@/components/customer/JobRow";
+import { isOngoingJob, jobStatus } from "@/components/customer/JobRow";
+import { JobTimeForm } from "@/components/customer/JobTime";
 import { RequestSlip } from "@/components/customer/RequestSlip";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
@@ -90,7 +91,7 @@ function JobPostView({ id }: { id: number }) {
   return (
     <div className="mx-auto grid max-w-5xl items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
-        <BackLink href="/requests" />
+        <BackLink href={isOngoingJob(job) ? "/requests" : "/requests/history"} />
         <h1 className="text-[28px] font-semibold leading-10 [overflow-wrap:anywhere]">{job.title}</h1>
         <p role="status" className="text-base leading-6 text-ink-soft">
           {status}
@@ -105,6 +106,13 @@ function JobPostView({ id }: { id: number }) {
           <div className="mt-4">
             <FormError message={error} />
           </div>
+        )}
+
+        {job.status === "UNFILLED" && (
+          <section className="mt-4 rounded-2xl border border-ink/10 bg-white p-5">
+            <h2 className="mb-1 text-xl font-medium leading-8">{copy.unfilledTitle}</h2>
+            <JobTimeForm job={job} />
+          </section>
         )}
 
         <h2 className="mb-3 mt-6 text-xl font-medium leading-8">{copy.applicants}</h2>
@@ -174,11 +182,11 @@ interface ApplicantRowProps {
 function ApplicantRow({ applicant, canAnswer, busy, onAnswer }: ApplicantRowProps) {
   const [lang] = useLanguage();
   const { jobs: copy, worker } = customerContent[lang];
-  const { status, workerId, fullName, bookingId, distanceKm } = applicant;
+  const { status, username, fullName, bookingId, distanceKm } = applicant;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
       <Link
-        href={`/marketplace/workers/${workerId}`}
+        href={`/marketplace/workers/${username}`}
         className="flex min-w-0 flex-1 basis-56 items-center gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-700"
       >
         <Avatar name={fullName} src={applicant.profileImageUrl} className="h-12 w-12 text-lg" />

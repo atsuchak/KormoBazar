@@ -5,7 +5,7 @@ import { TradeIcon } from "@/components/worker/icons";
 import { customerContent } from "@/data/customerContent";
 import type { Language } from "@/data/landingContent";
 import type { JobPost } from "@/lib/api";
-import { formatNumber, formatWhen } from "@/lib/format";
+import { formatNumber, formatWhen, isPast } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 export function jobStatus(status: JobPost["status"], lang: Language): string {
@@ -14,9 +14,15 @@ export function jobStatus(status: JobPost["status"], lang: Language): string {
     OPEN: copy.open,
     PARTIALLY_FILLED: copy.open,
     FILLED: copy.filled,
+    UNFILLED: copy.unfilled,
     CANCELLED: copy.cancelled,
     EXPIRED: copy.expired,
   }[status];
+}
+
+/** Still takes applications, waits for a new time, or everyone is found and the work is not over. */
+export function isOngoingJob({ status, endAt }: JobPost): boolean {
+  return status === "OPEN" || status === "PARTIALLY_FILLED" || status === "UNFILLED" || (status === "FILLED" && !isPast(endAt));
 }
 
 /** One job post in a list. New applications stand out. */
@@ -40,7 +46,7 @@ export function JobRow({ job }: { job: JobPost }) {
             </span>
           )}
         </span>
-        <span className="max-w-32 shrink-0 text-right text-sm leading-5 text-ink-soft">
+        <span className={`max-w-32 shrink-0 text-right text-sm leading-5 ${job.status === "UNFILLED" ? "text-amber-800" : "text-ink-soft"}`}>
           {active
             ? copy.left(formatNumber(job.workersLeft, lang), formatNumber(job.workersNeeded, lang))
             : jobStatus(job.status, lang)}

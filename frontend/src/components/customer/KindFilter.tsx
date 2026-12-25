@@ -1,7 +1,7 @@
 "use client";
 
 import { CHOICE } from "@/components/auth/styles";
-import { TradeIcon } from "@/components/worker/icons";
+import { TradeIcon, tradeColor } from "@/components/worker/icons";
 import { customerContent } from "@/data/customerContent";
 import type { WorkCategory } from "@/lib/api";
 import { categoryName } from "@/lib/format";
@@ -12,10 +12,12 @@ interface KindFilterProps {
   /** Null means all kinds. */
   value: number | null;
   onChange: (id: number | null) => void;
+  /** Uses the colors of the map pins, so the row explains the map. */
+  colored?: boolean;
 }
 
 /** One row of kinds of work with pictures, it scrolls sideways on phones. */
-export function KindFilter({ categories, value, onChange }: KindFilterProps) {
+export function KindFilter({ categories, value, onChange, colored }: KindFilterProps) {
   const [lang] = useLanguage();
   const copy = customerContent[lang].home;
   const option = `${CHOICE} flex h-12 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-base`;
@@ -36,7 +38,9 @@ export function KindFilter({ categories, value, onChange }: KindFilterProps) {
               onChange={() => onChange(category.id)}
               className="sr-only"
             />
-            <TradeIcon trade={category.name} className="h-5 w-5 text-emerald-800" />
+            <span className="text-emerald-800" style={colored ? { color: tradeColor(category.name) } : undefined}>
+              <TradeIcon trade={category.name} className="h-5 w-5" />
+            </span>
             {categoryName(category, lang)}
           </label>
         ))}
