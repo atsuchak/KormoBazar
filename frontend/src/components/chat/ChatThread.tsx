@@ -118,7 +118,7 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
         </Link>
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold leading-6">{chat?.otherName ?? copy.title}</h1>
-          {chat && <p className="truncate text-sm leading-5 text-ink-soft">{categoryName(chat.category, lang)}</p>}
+          {chat && <p className="truncate text-sm leading-5 text-ink-soft">{chat.machineName ?? categoryName(chat.category, lang)}</p>}
         </div>
       </header>
       {connectionLost && (

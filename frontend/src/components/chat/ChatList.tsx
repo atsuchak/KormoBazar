@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { useChats } from "@/components/chat/ChatProvider";
-import { TradeIcon } from "@/components/worker/icons";
+import { Icon, TradeIcon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { chatContent } from "@/data/chatContent";
 import { categoryName, formatMoment, formatNumber } from "@/lib/format";
@@ -29,17 +29,21 @@ export function ChatList({ basePath }: { basePath: string }) {
   }
   return (
     <ul className="mx-5 mb-6 divide-y divide-ink/10 rounded-2xl border border-ink/10 bg-white">
-      {chats.map(({ id, category, otherName, lastMessage, unread }) => (
+      {chats.map(({ id, category, machineName, otherName, lastMessage, unread }) => (
         <li key={id}>
           <Link
             href={`${basePath}/${id}`}
             className="flex items-center gap-3 p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
           >
-            <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-700" />
+            {machineName ? (
+              <Icon name="machine" className="h-8 w-8 shrink-0 text-emerald-700" />
+            ) : (
+              <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-700" />
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-lg font-semibold leading-7">{otherName}</p>
               <p className="truncate text-sm leading-5 text-ink-soft">
-                {categoryName(category, lang)}
+                {machineName ?? categoryName(category, lang)}
                 {lastMessage && ` · ${formatMoment(lastMessage.createdAt, lang)}`}
               </p>
               <p className={`truncate text-base leading-6 ${unread > 0 ? "font-semibold" : "text-ink-soft"}`}>
