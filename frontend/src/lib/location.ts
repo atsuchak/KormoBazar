@@ -36,6 +36,9 @@ export function metersBetween(a: GeoPoint, b: GeoPoint): number {
   return Math.hypot(north, east) * 111_195;
 }
 
+/** The way is worked out again after this much movement. */
+export const REROUTE_METERS = 30;
+
 export interface Route {
   path: GeoPoint[];
   distanceKm: number;

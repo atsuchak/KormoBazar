@@ -6,14 +6,11 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/s
 import { Avatar } from "@/components/customer/Avatar";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { BillRows } from "@/components/shared/BillRows";
-import { customerContent } from "@/data/customerContent";
+import { StarPicker } from "@/components/shared/Stars";
 import { ratingContent } from "@/data/ratingContent";
 import { answerCompletion, ApiError, changeWorkRequest, fetchPendingReviews, getUserSession, sendReview, type PendingReview } from "@/lib/api";
-import { categoryName, formatNumber } from "@/lib/format";
+import { categoryName } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
-
-const STARS = [1, 2, 3, 4, 5];
-const STAR = "M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3L2.8 9.5l6.4-.9Z";
 
 // shortcut: skipping is remembered per browser, another device asks once more. Save it on the server if that annoys.
 const skippedKey = () => `kormobazar_skipped_ratings_${getUserSession()?.id}`;
@@ -116,6 +113,7 @@ function CompletionDialog({ review, onClose }: DialogProps) {
 
   return (
     <PersonDialog review={review} title={copy.confirm.title(review.otherName)} onCancel={() => !sending && onClose()}>
+      <p className="mt-3 text-center text-base leading-6 text-ink-soft">{copy.confirm.note}</p>
       {failed && <FormError message={copy.confirm.failed} />}
       <div className="mt-6 flex w-full gap-3">
         <button type="button" disabled={sending} onClick={() => void answer("not-complete")} className={SECONDARY_BUTTON}>
@@ -165,34 +163,7 @@ function RatingDialog({ review, onClose }: DialogProps) {
       <form onSubmit={submit} className="flex w-full flex-col items-center">
         <fieldset className="mt-4">
           <legend className="sr-only">{copy.stars}</legend>
-          <div className="flex">
-            {STARS.map((value) => (
-              <label
-                key={value}
-                className="cursor-pointer rounded-xl p-1.5 has-focus-visible:outline-2 has-focus-visible:outline-emerald-700"
-              >
-                <input
-                  type="radio"
-                  name="rating"
-                  checked={rating === value}
-                  onChange={() => setRating(value)}
-                  className="sr-only"
-                />
-                <span className="sr-only">{customerContent[lang].worker.rating(formatNumber(value, lang))}</span>
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  strokeLinejoin="round"
-                  className={`h-10 w-10 transition-colors ${
-                    value <= rating ? "fill-amber-400 stroke-amber-600" : "fill-transparent stroke-ink/35"
-                  }`}
-                >
-                  <path d={STAR} />
-                </svg>
-              </label>
-            ))}
-          </div>
+          <StarPicker value={rating} onChange={setRating} />
         </fieldset>
 
         <div className="mt-4 w-full">

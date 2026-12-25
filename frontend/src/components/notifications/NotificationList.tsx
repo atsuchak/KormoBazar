@@ -10,17 +10,17 @@ import { useLanguage } from "@/lib/language";
 
 const SEEN_AFTER_MS = 2500;
 
-/** The notification center. Opening it marks everything as read after a moment. */
-export function NotificationList({ worker = false }: { worker?: boolean }) {
+/** The notification center. Opening it marks everything as read after a moment, unless `limit` hides some of the new ones. */
+export function NotificationList({ worker = false, limit }: { worker?: boolean; limit?: number }) {
   const [lang] = useLanguage();
   const copy = notificationContent[lang];
   const { items, unread, failed, reload, markAllRead } = useNotifications();
 
   useEffect(() => {
-    if (unread === 0) return;
+    if (unread === 0 || (limit && unread > limit)) return;
     const timer = setTimeout(markAllRead, SEEN_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [unread, markAllRead]);
+  }, [unread, limit, markAllRead]);
 
   if (!items) return <LoadState failed={failed} onRetry={reload} />;
   if (items.length === 0) {
@@ -33,7 +33,7 @@ export function NotificationList({ worker = false }: { worker?: boolean }) {
   }
   return (
     <ul className="divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
-      {items.map((item) => (
+      {items.slice(0, limit).map((item) => (
         <li key={item.id}>
           <Link
             href={notificationHref(item, worker)}

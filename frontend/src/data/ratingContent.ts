@@ -8,6 +8,7 @@ const bn = {
   skip: "এখন না",
   confirm: {
     title: (name: string) => `${name} বলছেন কাজ শেষ। সত্যিই শেষ হয়েছে?`,
+    note: "উত্তর না দিলে ১২ ঘণ্টা পর কাজ শেষ ধরা হবে",
     yes: "হ্যাঁ, শেষ",
     no: "শেষ হয়নি",
     failed: "উত্তর পাঠানো যায়নি। আবার চেষ্টা করুন।",
@@ -23,6 +24,7 @@ const en: typeof bn = {
   skip: "Not now",
   confirm: {
     title: (name) => `${name} says the work is done. Is it really done?`,
+    note: "Without an answer it counts as done after 12 hours",
     yes: "Yes, done",
     no: "Not done",
     failed: "Your answer was not sent. Try again.",
