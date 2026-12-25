@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { TEXT_LINK } from "@/components/auth/styles";
+import { SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { CustomerFrame } from "@/components/customer/CustomerFrame";
 import { WorkerCard } from "@/components/customer/WorkerCard";
+import { MachineCard } from "@/components/machines/MachineParts";
+import { useMachines } from "@/components/machines/useMachines";
 import { Navbar } from "@/components/Navbar";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { customerContent } from "@/data/customerContent";
-import { fetchMarketplace, getUserSession, type MarketplaceData, type MarketplaceEquipmentItem } from "@/lib/api";
-import { categoryName, formatMoney } from "@/lib/format";
+import { machineContent } from "@/data/machineContent";
+import { fetchMarketplace, getUserSession, type MarketplaceData } from "@/lib/api";
+import { categoryName } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 const subscribeNever = () => () => {};
@@ -38,7 +41,7 @@ function Marketplace() {
   if (signedIn) {
     return (
       <CustomerFrame active={machines ? "machines" : "workers"}>
-        <Listings machines={machines} />
+        <Listings key={String(machines)} machines={machines} signedIn />
       </CustomerFrame>
     );
   }
@@ -52,13 +55,13 @@ function Marketplace() {
             {copy.login}
           </Link>
         </p>
-        <Listings machines={machines} />
+        <Listings key={String(machines)} machines={machines} />
       </main>
     </div>
   );
 }
 
-function Listings({ machines }: { machines: boolean }) {
+function Listings({ machines, signedIn }: { machines: boolean; signedIn?: boolean }) {
   const [lang] = useLanguage();
   const { market: copy, home } = customerContent[lang];
   const [text, setText] = useState("");
@@ -66,7 +69,9 @@ function Listings({ machines }: { machines: boolean }) {
   const [kind, setKind] = useState<number | null>(null);
   const [newestFirst, setNewestFirst] = useState(true);
   const [data, setData] = useState<MarketplaceData | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [workersFailed, setFailed] = useState(false);
+  const machineCopy = machineContent[lang];
+  const equipment = useMachines(machines, query, kind);
 
   const load = useCallback((search: string) => {
     fetchMarketplace(search)
@@ -76,7 +81,9 @@ function Listings({ machines }: { machines: boolean }) {
       })
       .catch(() => setFailed(true));
   }, []);
-  useEffect(() => load(query), [load, query]);
+  useEffect(() => {
+    if (!machines) load(query);
+  }, [machines, load, query]);
 
   const search = (e: FormEvent) => {
     e.preventDefault();
@@ -89,30 +96,34 @@ function Listings({ machines }: { machines: boolean }) {
     setKind(null);
   };
 
-  const kinds = [...new Map(data?.labors.flatMap(({ skills }) => skills).map((skill) => [skill.id, skill])).values()].sort(
+  const workerKinds = [...new Map(data?.labors.flatMap(({ skills }) => skills).map((skill) => [skill.id, skill])).values()].sort(
     (a, b) => a.id - b.id
   );
-  // Ids grow with time, so they give the order in which people joined and machines were added.
+  const kinds = machines ? equipment.categories : workerKinds;
+  // Ids grow with time, so they give the order in which people joined.
   const order = (a: number, b: number) => (newestFirst ? b - a : a - b);
   const workers = data?.labors
     .filter(({ skills }) => kind === null || skills.some(({ id }) => id === kind))
     .sort((a, b) => order(a.workerId, b.workerId));
-  const equipment = data?.equipment.toSorted((a, b) => order(a.id, b.id));
-  const count = machines ? equipment?.length : workers?.length;
+  const count = machines ? equipment.items?.length : workers?.length;
+  const failed = machines ? equipment.failed : workersFailed;
 
   return (
     <>
       <div className="flex max-w-xl items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold leading-8">{machines ? copy.findMachines : copy.findWorkers}</h1>
-        <select
-          aria-label={copy.sort}
-          value={newestFirst ? "new" : "old"}
-          onChange={(e) => setNewestFirst(e.target.value === "new")}
-          className="h-11 rounded-lg bg-transparent text-right text-base text-emerald-800 outline-none focus-visible:ring-1 focus-visible:ring-emerald-700"
-        >
-          <option value="new">{copy.newest}</option>
-          <option value="old">{copy.oldest}</option>
-        </select>
+        {/* Machines come nearest first. */}
+        {!machines && (
+          <select
+            aria-label={copy.sort}
+            value={newestFirst ? "new" : "old"}
+            onChange={(e) => setNewestFirst(e.target.value === "new")}
+            className="h-11 rounded-lg bg-transparent text-right text-base text-emerald-800 outline-none focus-visible:ring-1 focus-visible:ring-emerald-700"
+          >
+            <option value="new">{copy.newest}</option>
+            <option value="old">{copy.oldest}</option>
+          </select>
+        )}
       </div>
       <nav className="mt-1 grid max-w-xl grid-cols-2 gap-1 rounded-xl bg-ink/6 p-0.5">
         {([
@@ -152,29 +163,38 @@ function Listings({ machines }: { machines: boolean }) {
             <Icon name="jobs" className="h-5 w-5" />
           </button>
         </form>
-        {!machines && (
-          <select
-            aria-label={home.kinds}
-            value={kind ?? ""}
-            onChange={(e) => setKind(Number(e.target.value) || null)}
-            className={`${CONTROL} w-32 shrink-0 px-2 sm:w-44`}
-          >
-            <option value="">{home.allWork}</option>
-            {kinds.map((item) => (
-              <option key={item.id} value={item.id}>
-                {categoryName(item, lang)}
-              </option>
-            ))}
-          </select>
-        )}
+        <select
+          aria-label={machines ? machineCopy.kinds : home.kinds}
+          value={kind ?? ""}
+          onChange={(e) => setKind(Number(e.target.value) || null)}
+          className={`${CONTROL} w-32 shrink-0 px-2 sm:w-44`}
+        >
+          <option value="">{machines ? machineCopy.allKinds : home.allWork}</option>
+          {kinds.map((item) => (
+            <option key={item.id} value={item.id}>
+              {categoryName(item, lang)}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {!data || failed ? (
-        <LoadState failed={failed} onRetry={() => load(query)} />
+      {machines && signedIn && (
+        <p className="mt-2 flex flex-wrap gap-x-6 text-base">
+          <Link href="/rentals" className={`flex h-11 items-center ${TEXT_LINK}`}>
+            {machineCopy.myRentals}
+          </Link>
+          <Link href="/machines" className={`flex h-11 items-center ${TEXT_LINK}`}>
+            {machineCopy.myMachines}
+          </Link>
+        </p>
+      )}
+
+      {count === undefined || (failed && !machines) ? (
+        <LoadState failed={failed} onRetry={machines ? equipment.loadMore : () => load(query)} />
       ) : count === 0 ? (
         <div className="mt-6 rounded-2xl border border-ink/10 bg-white p-5">
           <p className="text-lg font-medium">{machines ? copy.noMachines : copy.noWorkers}</p>
-          <p className="mt-1 text-base text-ink-soft">{machines && !query ? copy.machinesLater : copy.tryOther}</p>
+          <p className="mt-1 text-base text-ink-soft">{machines && !query && kind === null ? copy.machinesLater : copy.tryOther}</p>
           {(query || kind !== null) && (
             <button type="button" onClick={clear} className={`mt-3 h-11 text-base ${TEXT_LINK}`}>
               {copy.clear}
@@ -184,9 +204,9 @@ function Listings({ machines }: { machines: boolean }) {
       ) : (
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {machines
-            ? equipment?.map((machine) => (
+            ? equipment.items?.map((machine) => (
                 <li key={machine.id}>
-                  <MachineCard machine={machine} />
+                  <MachineCard machine={machine} href={`/marketplace/machines/${machine.id}`} />
                 </li>
               ))
             : workers?.map((worker) => (
@@ -196,39 +216,11 @@ function Listings({ machines }: { machines: boolean }) {
               ))}
         </ul>
       )}
+      {machines && equipment.hasMore && (
+        <button type="button" onClick={equipment.loadMore} className={`${SECONDARY_BUTTON} mt-5 sm:w-fit!`}>
+          {home.more}
+        </button>
+      )}
     </>
-  );
-}
-
-/** Machines can only be looked at, renting comes in a later phase. */
-function MachineCard({ machine }: { machine: MarketplaceEquipmentItem }) {
-  const [lang] = useLanguage();
-  const { market: copy, worker } = customerContent[lang];
-  const rates = [
-    [machine.hourlyRate, worker.units.HOURLY],
-    [machine.dailyRate, worker.units.DAILY],
-    [machine.weeklyRate, copy.week],
-  ] as const;
-  const extras = [machine.operatorIncluded && copy.operator, machine.deliveryAvailable && copy.delivery].filter(Boolean);
-  return (
-    <article className="flex h-full flex-col rounded-2xl border border-ink/10 bg-white p-5">
-      <h2 className="text-lg font-medium leading-7 break-words">{machine.name}</h2>
-      <p className="text-base leading-6 text-ink-soft">{[machine.categoryName, ...extras].join(" · ")}</p>
-      {machine.description && <p className="mt-2 line-clamp-3 text-base leading-6">{machine.description}</p>}
-      <p className="mt-2 text-base leading-6 text-ink-soft">
-        {[machine.ownerName, machine.ownerArea].filter(Boolean).join(" · ")}
-      </p>
-      <ul className="mt-auto flex flex-wrap gap-x-5 pt-4 text-lg font-semibold tabular-nums">
-        {rates.map(
-          ([rate, unit]) =>
-            rate !== null && (
-              <li key={unit}>
-                {formatMoney(rate, lang)}
-                <span className="text-sm font-normal text-ink-soft">{unit}</span>
-              </li>
-            )
-        )}
-      </ul>
-    </article>
   );
 }

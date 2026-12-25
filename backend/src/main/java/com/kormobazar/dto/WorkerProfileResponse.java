@@ -9,6 +9,7 @@ import java.util.List;
 /** Worker details for signed-in customers. Address, location and phone stay private until a booking is confirmed. */
 public record WorkerProfileResponse(
         Long workerId,
+        String username,
         String fullName,
         String profileImageUrl,
         String area,

@@ -71,7 +71,7 @@ class ProfileServiceTest {
 
         ApiException ex = assertThrows(
                 ApiException.class,
-                () -> profileService.updateProfile(1L, new UpdateProfileRequest("Rahim", "01711-000000", null))
+                () -> profileService.updateProfile(1L, new UpdateProfileRequest("Rahim", "01711-000000", null, null))
         );
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());

@@ -4,8 +4,10 @@ import com.kormobazar.config.CurrentUserId;
 import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.WorkRequestResponse;
+import com.kormobazar.dto.WorkerLocation;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.service.WorkRequestService;
+import com.kormobazar.service.WorkerLocationService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -23,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class WorkRequestController {
 
     private final WorkRequestService workRequestService;
+    private final WorkerLocationService workerLocationService;
 
-    public WorkRequestController(WorkRequestService workRequestService) {
+    public WorkRequestController(WorkRequestService workRequestService, WorkerLocationService workerLocationService) {
         this.workRequestService = workRequestService;
+        this.workerLocationService = workerLocationService;
     }
 
     @GetMapping
@@ -48,6 +52,17 @@ public class WorkRequestController {
     public WorkRequestResponse cancel(
             @CurrentUserId Long userId, @PathVariable Long id, @Valid @RequestBody CancelRequest request) {
         return workRequestService.cancel(userId, id, request);
+    }
+
+    @GetMapping("/{id}/worker-location")
+    public WorkerLocation getWorkerLocation(@CurrentUserId Long userId, @PathVariable Long id) {
+        return workerLocationService.find(userId, id);
+    }
+
+    /** The booked time has come, but the worker has not started. */
+    @PostMapping("/{id}/no-show")
+    public WorkRequestResponse reportNoShow(@CurrentUserId Long userId, @PathVariable Long id) {
+        return workRequestService.reportNoShow(userId, id);
     }
 
     @PostMapping("/{id}/complete")

@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useChats } from "@/components/chat/ChatProvider";
 import { Avatar } from "@/components/customer/Avatar";
 import { CountBadge, useNotifications } from "@/components/notifications/NotificationProvider";
+import { JobTimePrompt } from "@/components/customer/JobTime";
 import { RatingPrompt } from "@/components/shared/RatingPrompt";
 import { Icon, type IconName } from "@/components/worker/icons";
 import { chatContent } from "@/data/chatContent";
 import { customerContent } from "@/data/customerContent";
 import { notificationContent } from "@/data/notificationContent";
 import { leaveAccount } from "@/lib/api";
+import { useKeyboardOpen } from "@/lib/keyboard";
 import { useLanguage } from "@/lib/language";
 import { unlockRing } from "@/lib/ring";
 
@@ -37,9 +39,12 @@ const NAV: { key: CustomerNavKey; href: string; icon: IconName }[] = [
   { key: "profile", href: "/profile", icon: "profile" },
   { key: "settings", href: "/settings", icon: "settings" },
 ];
-/** Phones have room for five. Everything else is on the "more" screen. */
-const PHONE_NAV: typeof NAV = [...NAV.slice(0, 4), { key: "more", href: "/more", icon: "more" }];
-const IN_MORE: CustomerNavKey[] = ["machines", "notifications", "profile", "settings"];
+/** Phones have room for four and the raised button. Everything else is on the "more" screen. */
+const PHONE_NAV: typeof NAV = [
+  ...NAV.filter(({ key }) => key === "home" || key === "workers" || key === "messages"),
+  { key: "more", href: "/more", icon: "more" },
+];
+const IN_MORE: CustomerNavKey[] = ["work", "machines", "notifications", "profile", "settings"];
 const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700";
 
 interface CustomerShellProps {
@@ -62,8 +67,10 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
     more: copy.more.title,
   };
   // An open chat needs the whole phone screen for the text box and keyboard.
+  const typing = useKeyboardOpen();
   const inChat = pathname.startsWith("/messages/");
-  const phoneActive = IN_MORE.includes(active) ? "more" : active;
+  // The raised button leads there, so no other entry is marked.
+  const phoneActive = pathname === "/requests/new" ? null : IN_MORE.includes(active) ? "more" : active;
 
   const badge = (key: CustomerNavKey, className?: string) =>
     key === "messages" ? (
@@ -159,12 +166,12 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
       </main>
 
       <nav
-        className={`${inChat ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] border-t border-ink/8 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(21_38_28/0.08)] lg:hidden`}
+        className={`${inChat || typing ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] border-t border-ink/8 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(21_38_28/0.08)] lg:hidden`}
       >
         <ul className="mx-auto flex max-w-lg">
           {PHONE_NAV.map(({ key, href, icon }) => {
             const current = phoneActive === key;
-            return (
+            const link = (
               <li key={key} className="min-w-0 flex-1">
                 <Link
                   href={href}
@@ -181,9 +188,27 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
                 </Link>
               </li>
             );
+            if (key !== "messages") return link;
+            return (
+              <Fragment key={key}>
+                <li className="min-w-0 flex-1">
+                  <Link
+                    href="/requests/new"
+                    className="group flex h-[72px] flex-col items-center justify-end gap-1 whitespace-nowrap pb-3 text-[13px] font-semibold leading-4 outline-none"
+                  >
+                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white bg-emerald-700 text-white shadow-md transition-colors group-hover:bg-emerald-800 group-focus-visible:outline-2 group-focus-visible:outline-emerald-700">
+                      <Icon name="plus" className="h-7 w-7" />
+                    </span>
+                    {copy.nav.request}
+                  </Link>
+                </li>
+                {link}
+              </Fragment>
+            );
           })}
         </ul>
       </nav>
+      <JobTimePrompt />
       <RatingPrompt />
     </div>
   );

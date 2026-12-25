@@ -8,6 +8,7 @@ const bn = {
   emptyNote: "কাজের খবর এলে এখানে জমা থাকবে",
   unread: "নতুন",
   close: "বন্ধ করুন",
+  seeAll: "সব নোটিফিকেশন দেখুন",
   push: {
     label: "অ্যাপ বন্ধ থাকলেও খবর পাব",
     blocked: "ব্রাউজারে নোটিফিকেশন বন্ধ আছে। ব্রাউজারের সেটিংস থেকে এই সাইটের নোটিফিকেশন চালু করুন।",
@@ -24,6 +25,9 @@ const bn = {
     APPLICATION_ACCEPTED: (job) => `আবেদন গ্রহণ হয়েছে: ${job}। কাস্টমার টাকা দিলে কাজ পাকা।`,
     APPLICATION_CONFIRMED: (job) => `আবেদন গ্রহণ হয়েছে, কাজ পাকা: ${job}`,
     APPLICATION_REJECTED: (job) => `এবার হয়নি: ${job}`,
+    JOB_TIME_CHANGED: (job) => `কাজের সময় বদলেছে: ${job}। নতুন সময় দেখে নিন।`,
+    MARKED_NO_SHOW: (area) => `আপনি সময়মতো কাজ শুরু করেননি, তাই কাস্টমার কাজ বাতিল করেছেন: ${area}`,
+    WORKER_NO_SHOW: (name) => `${name} আসেননি, তাই কাজ বাতিল হয়েছে। মার্কেটপ্লেস থেকে অন্য কর্মী বুক করুন।`,
     WORKER_ACCEPTED: (name) => `${name} রাজি হয়েছেন। এখন কাজ পাকা করুন।`,
     WORKER_BOOKED: (name) => `${name} রাজি হয়েছেন, কাজ পাকা`,
     PAYMENT_REVIEW: (amount) => `${formatMoney(Number(amount), "bn")} পেয়েছি, কিন্তু বুকিং পাকা হয়নি। আমরা দেখে জানাব।`,
@@ -41,6 +45,19 @@ const bn = {
     PAYOUT_SENT: (amount) => `${formatMoney(Number(amount), "bn")} আপনার বিকাশ নম্বরে পাঠানো হয়েছে`,
     PAYOUT_WAITING: (amount) => `${formatMoney(Number(amount), "bn")} পাবেন। প্রোফাইলে বিকাশ নম্বর দিন।`,
     WORK_COMPLETED: (subject) => `কাজ শেষ হয়েছে: ${subject}`,
+    RENT_REQUESTED: (machine) => `একজন কাস্টমার ভাড়া নিতে চান: ${machine}। দেখে উত্তর দিন।`,
+    RENT_ACCEPTED: (machine) => `মালিক রাজি হয়েছেন, ভাড়া পাকা: ${machine}`,
+    RENT_DECLINED: (machine) => `মালিক এবার ভাড়া দিতে পারছেন না: ${machine}`,
+    RENT_EXPIRED: (machine) => `মালিক সময়মতো উত্তর দেননি: ${machine}`,
+    RENT_CANCELLED: (machine) => `যন্ত্র ভাড়া বাতিল হয়েছে: ${machine}`,
+    RENT_HANDOVER: (machine) => `মালিক বলছেন যন্ত্র দিয়েছেন: ${machine}। পেয়ে থাকলে জানান।`,
+    RENT_HANDOVER_REJECTED: (machine) => `যন্ত্র এখনও দেওয়া হয়নি: ${machine}`,
+    RENT_STARTED: (machine) => `কাস্টমার যন্ত্র পেয়েছেন, ভাড়া শুরু: ${machine}`,
+    RENT_RETURN: (machine) => `কাস্টমার বলছেন যন্ত্র ফেরত দিয়েছেন: ${machine}। দেখে জানান।`,
+    RENT_RETURN_REJECTED: (machine) => `মালিক বলছেন যন্ত্র এখনও ফেরত পাননি: ${machine}`,
+    RENT_COMPLETED: (machine) => `ভাড়া শেষ হয়েছে: ${machine}। রেটিং দিন।`,
+    RENT_OVERDUE: (machine) => `ফেরত দেওয়ার সময় পার হয়েছে: ${machine}। দেরির খরচ যোগ হচ্ছে।`,
+    RENT_NO_SHOW: (machine) => `আপনি আসেননি বলে ভাড়া বাতিল হয়েছে: ${machine}`,
   } as Record<AppNotification["type"], (subject: string) => string>,
 };
 
@@ -50,6 +67,7 @@ const en: typeof bn = {
   emptyNote: "News about your work is kept here",
   unread: "new",
   close: "Close",
+  seeAll: "See all notifications",
   push: {
     label: "Get news while the app is closed",
     blocked: "Notifications are blocked. Allow them for this site in the browser settings.",
@@ -66,6 +84,9 @@ const en: typeof bn = {
     APPLICATION_ACCEPTED: (job) => `Application accepted: ${job}. The customer's payment confirms it.`,
     APPLICATION_CONFIRMED: (job) => `Application accepted, work confirmed: ${job}`,
     APPLICATION_REJECTED: (job) => `Not selected this time: ${job}`,
+    JOB_TIME_CHANGED: (job) => `The time of this work has changed: ${job}. Check the new time.`,
+    MARKED_NO_SHOW: (area) => `You did not start in time, so the customer cancelled the work: ${area}`,
+    WORKER_NO_SHOW: (name) => `${name} did not come, so the work is cancelled. Book another worker from the marketplace.`,
     WORKER_ACCEPTED: (name) => `${name} accepted. Confirm the work now.`,
     WORKER_BOOKED: (name) => `${name} agreed, the work is confirmed`,
     PAYMENT_REVIEW: (amount) =>
@@ -84,6 +105,19 @@ const en: typeof bn = {
     PAYOUT_SENT: (amount) => `${formatMoney(Number(amount), "en")} was sent to your bKash number`,
     PAYOUT_WAITING: (amount) => `You get ${formatMoney(Number(amount), "en")}. Add your bKash number in your profile.`,
     WORK_COMPLETED: (subject) => `Work completed: ${subject}`,
+    RENT_REQUESTED: (machine) => `A customer wants to rent: ${machine}. Please answer.`,
+    RENT_ACCEPTED: (machine) => `The owner agreed, the rental is confirmed: ${machine}`,
+    RENT_DECLINED: (machine) => `The owner cannot rent it out this time: ${machine}`,
+    RENT_EXPIRED: (machine) => `The owner did not answer in time: ${machine}`,
+    RENT_CANCELLED: (machine) => `The machine rental was cancelled: ${machine}`,
+    RENT_HANDOVER: (machine) => `The owner says you got the machine: ${machine}. Tell them if that is right.`,
+    RENT_HANDOVER_REJECTED: (machine) => `The machine was not handed over yet: ${machine}`,
+    RENT_STARTED: (machine) => `The customer has the machine, the rental started: ${machine}`,
+    RENT_RETURN: (machine) => `The customer says the machine is back: ${machine}. Please check and answer.`,
+    RENT_RETURN_REJECTED: (machine) => `The owner says the machine is not back yet: ${machine}`,
+    RENT_COMPLETED: (machine) => `Rental completed: ${machine}. Please rate it.`,
+    RENT_OVERDUE: (machine) => `The machine should be back by now: ${machine}. The late fee is growing.`,
+    RENT_NO_SHOW: (machine) => `The rental was cancelled because you did not come: ${machine}`,
   },
 };
 
@@ -92,8 +126,11 @@ export const notificationContent: Record<Language, typeof bn> = { bn, en };
 /** Where a notification leads. Only customers get NEW_APPLICATION. */
 export function notificationHref({ type, linkId }: Pick<AppNotification, "type" | "linkId">, worker: boolean): string {
   if (type === "PAYOUT_WAITING") return worker ? "/worker/profile" : "/profile";
+  if (type.startsWith("RENT_")) return `${worker ? "/worker" : ""}/rentals/${linkId}`;
   if (worker) {
+    if (type === "APPLICATION_REJECTED" || type === "JOB_TIME_CHANGED") return "/worker/applications";
     return type === "BOOKING_REQUESTED" || type === "PRICE_OFFERED" ? `/worker/bookings/${linkId}` : "/worker/history";
   }
+  if (type === "WORKER_NO_SHOW") return "/marketplace?tab=labor";
   return type === "NEW_APPLICATION" ? `/jobs/${linkId}` : `/requests/${linkId}`;
 }

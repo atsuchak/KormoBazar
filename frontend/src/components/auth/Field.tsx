@@ -33,7 +33,7 @@ export function Field({ id, label, hint, error, type = "text", onChange, ...inpu
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={note ? `${id}-note` : undefined}
-          className={`h-13 w-full rounded-xl border bg-white px-4 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 ${
+          className={`scroll-mt-28 h-13 w-full rounded-xl border bg-white px-4 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 ${
             isPassword ? "pr-20" : ""
           } ${error ? "border-red-600" : "border-ink/20"}`}
         />

@@ -11,7 +11,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Use the existing Next.js, TypeScript, and Tailwind CSS setup.
 - Build one mobile-first responsive web application. Do not create a separate native mobile app or duplicate frontend codebase without approval.
 - MVP focuses on labor hiring and the core booking lifecycle.
-- Machinery rental, advanced recurring home-service scheduling, AI assistance, SMS fallback, and advanced analytics are later-phase scope. Do not implement them early.
+- Machinery rental is approved, see SRS Section 16. Advanced recurring home-service scheduling, AI assistance, SMS fallback, and advanced analytics are later-phase scope. Do not implement them early.
 
 ## UX and visual design
 - Design for users with limited digital experience. Use simple language, clear actions, readable typography, and large touch targets.
@@ -24,7 +24,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Do not invent UI controls or policy text for business decisions marked OPEN in the SRS.
 
 ## Product behavior
-- An account is either Customer or Worker. Worker covers home services. A customer may also become a machinery owner after approval, but cannot work as a worker.
+- An account is either Customer or Worker. Worker covers home services. Both may rent out machines without approval, but only customers rent them. A customer cannot work as a worker.
 - Logging in must not automatically set a provider Online.
 - Distinguish Online/Offline presence from availability for a specific date and time.
 - The backend is authoritative for provider eligibility, availability, booking state, and payment state.
@@ -38,7 +38,7 @@ Follow KormoBazar SRS as the product requirements source of truth.
 - Persisted in-app notifications are required. Real-time updates may arrive through WebSocket.
 - Unlock contact and communication only according to the confirmed-booking policy.
 - Reviews are available only after eligible completed bookings.
-- Present no-show allegations as pending reports, not established facts or automatic penalties.
+- Before a no-show report, tell the user that it cancels the booking or rental, and ask once more. Present other allegations as pending reports, not as facts.
 
 ## Code quality
 - Keep components focused and reusable. Separate presentation, API access, and business decisions.

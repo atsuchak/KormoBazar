@@ -10,7 +10,7 @@ import { LoadState } from "@/components/worker/WorkerShell";
 import { customerContent } from "@/data/customerContent";
 import { workerContent } from "@/data/workerContent";
 import { ApiError, fetchUserProfile, updateUserProfile, type UserProfileData } from "@/lib/api";
-import { isBkashNumber, toAsciiDigits, toBkashNumber } from "@/lib/format";
+import { isBkashNumber, isUsername, toAsciiDigits, toBkashNumber } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 export default function CustomerProfilePage() {
@@ -68,32 +68,44 @@ function PersonalForm({ profile, onSaved }: { profile: UserProfileData; onSaved:
   const [lang] = useLanguage();
   const copy = workerContent[lang].profile;
   const [name, setName] = useState(profile.fullName);
+  const [username, setUsername] = useState(profile.username);
   const [phone, setPhone] = useState(profile.phone ?? "");
   const [bkash, setBkash] = useState(profile.bkashNumber ?? "");
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
-  const [invalid, setInvalid] = useState<{ name?: string; phone?: string; bkash?: string }>({});
+  const [invalid, setInvalid] = useState<{ name?: string; username?: string; phone?: string; bkash?: string }>({});
+
+  const showInvalid = (found: typeof invalid) => {
+    setInvalid(found);
+    const first = Object.keys(found)[0];
+    if (first) document.getElementById(`profile-${first}`)?.focus();
+    return Boolean(first);
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof invalid = {};
     if (!name.trim()) found.name = copy.errors.name;
+    if (username !== profile.username && !isUsername(username)) found.username = copy.errors.username;
     // The number is optional for customers.
     if (phone.trim() && !/^\+?[0-9\s-]{7,20}$/.test(phone.trim())) found.phone = copy.errors.phone;
     if (!isBkashNumber(toBkashNumber(bkash))) found.bkash = copy.errors.bkash;
-    setInvalid(found);
-    const first = Object.keys(found)[0];
-    if (first) {
-      document.getElementById(`profile-${first}`)?.focus();
-      return;
-    }
+    if (showInvalid(found)) return;
     setStatus("saving");
     try {
-      onSaved(await updateUserProfile({ fullName: name.trim(), phone: phone.trim(), bkashNumber: toBkashNumber(bkash) }));
+      onSaved(
+        await updateUserProfile({
+          fullName: name.trim(),
+          phone: phone.trim(),
+          bkashNumber: toBkashNumber(bkash),
+          username: username === profile.username ? undefined : username,
+        })
+      );
       setStatus("saved");
     } catch (err) {
-      const taken = err instanceof ApiError && err.status === 409;
-      if (taken) setInvalid({ phone: copy.errors.phoneTaken });
-      setStatus(taken ? "idle" : "failed");
+      const code = err instanceof ApiError ? err.status : 0;
+      if (code === 409) showInvalid({ phone: copy.errors.phoneTaken });
+      if (code === 422) showInvalid({ username: copy.errors.usernameTaken });
+      setStatus(code === 409 || code === 422 ? "idle" : "failed");
     }
   };
 
@@ -107,6 +119,18 @@ function PersonalForm({ profile, onSaved }: { profile: UserProfileData; onSaved:
         error={invalid.name}
         autoComplete="name"
         maxLength={120}
+      />
+      <Field
+        id="profile-username"
+        label={copy.username}
+        hint={copy.usernameHint}
+        value={username}
+        onChange={(value) => setUsername(toAsciiDigits(value).trim().toLowerCase())}
+        error={invalid.username}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={30}
       />
       <Field
         id="profile-phone"

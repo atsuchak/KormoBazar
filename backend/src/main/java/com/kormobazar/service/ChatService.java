@@ -13,7 +13,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-/** Messages between a customer and a worker. The chat opens once their work is confirmed. */
+/** Messages between the two sides of work or a machine rental. The chat opens once it is confirmed. */
 @Service
 public class ChatService {
 

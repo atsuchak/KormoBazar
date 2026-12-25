@@ -36,7 +36,7 @@ public class CustomerDashboardRepository {
     public List<GigCard> findGigs(Long customerId, Long categoryId, int limit, int offset) {
         return jdbcTemplate.query("""
                 SELECT s.id, s.title, s.description, s.base_price, s.price_unit,
-                       u.id AS worker_id, u.full_name, u.profile_image_url,
+                       u.id AS worker_id, u.username, u.full_name, u.profile_image_url,
                        COALESCE(wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?), FALSE) AS online,
                        c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
                        (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id) AS average_rating,
@@ -56,6 +56,7 @@ public class CustomerDashboardRepository {
                 (rs, rowNum) -> new GigCard(
                         rs.getLong("id"),
                         rs.getLong("worker_id"),
+                        rs.getString("username"),
                         rs.getString("full_name"),
                         rs.getString("profile_image_url"),
                         rs.getBoolean("online"),
@@ -72,14 +73,13 @@ public class CustomerDashboardRepository {
         );
     }
 
-    /** Workers around a point, nearest first: where they went online, or their saved place while offline. */
+    /** Workers around a point who are online now, nearest first. */
     public List<MapWorker> findWorkersNear(GeoPoint center, int radiusKm, int limit) {
         return jdbcTemplate.query("""
                 SELECT near.*, ST_Y(near.shown) AS lat, ST_X(near.shown) AS lng,
                        ST_Distance(near.shown::geography, near.center) / 1000 AS distance_km
                 FROM (
-                    SELECT u.id, u.full_name, u.profile_image_url, wp.expected_daily_wage, wp.experience_years,
-                           wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
+                    SELECT u.id, u.username, u.full_name, u.profile_image_url, wp.expected_daily_wage, wp.experience_years,
                            ST_SnapToGrid(COALESCE(wp.live_location, u.location)::geometry, 0.005) AS shown, me.center,
                            %s
                     FROM worker_profiles wp
@@ -88,6 +88,7 @@ public class CustomerDashboardRepository {
                     JOIN categories c ON c.id = ws.category_id AND c.domain = 'LABOR' AND c.is_active
                     CROSS JOIN (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS center) me
                     WHERE u.is_active AND u.role = 'WORKER'
+                      AND wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?)
                       AND ST_DWithin(COALESCE(wp.live_location, u.location), me.center, ?)
                     GROUP BY u.id, wp.user_id, me.center
                 ) near
@@ -96,17 +97,17 @@ public class CustomerDashboardRepository {
                 """.formatted(SKILL_ARRAYS),
                 (rs, rowNum) -> new MapWorker(
                         rs.getLong("id"),
+                        rs.getString("username"),
                         rs.getString("full_name"),
                         rs.getString("profile_image_url"),
                         skills(rs),
                         rs.getBigDecimal("expected_daily_wage"),
                         rs.getInt("experience_years"),
-                        rs.getBoolean("online"),
                         rs.getDouble("distance_km"),
                         rs.getDouble("lat"),
                         rs.getDouble("lng")
                 ),
-                matching.presenceTimeoutSeconds(), center.longitude(), center.latitude(), radiusKm * 1000, limit
+                center.longitude(), center.latitude(), matching.presenceTimeoutSeconds(), radiusKm * 1000, limit
         );
     }
 

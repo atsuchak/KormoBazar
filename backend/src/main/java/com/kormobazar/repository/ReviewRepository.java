@@ -26,7 +26,7 @@ public class ReviewRepository {
                 JOIN users u ON u.id = CASE WHEN r.customer_id = ? THEN r.assigned_worker_id ELSE r.customer_id END
                 WHERE (r.customer_id = ? OR r.assigned_worker_id = ?)
                   AND ((r.status = 'CONFIRMED' AND r.completion_submitted_by <> ?)
-                    OR (r.status = 'COMPLETED' AND r.completed_at > NOW() - INTERVAL '7 days'
+                    OR (r.status = 'COMPLETED' AND r.completed_at > NOW() - INTERVAL '7 days' AND u.is_active
                       AND NOT EXISTS (SELECT 1 FROM reviews v WHERE v.request_id = r.id AND v.reviewer_id = ?)))
                 ORDER BY completed, r.completed_at DESC
                 LIMIT 10

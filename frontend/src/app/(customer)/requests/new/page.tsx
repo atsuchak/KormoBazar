@@ -16,7 +16,7 @@ export default function NewRequestPage() {
   const [lang] = useLanguage();
   const copy = customerContent[lang];
   const params = useSearchParams();
-  const workerId = params.get("worker");
+  const username = params.get("worker");
   const { home, requests, active, failed, refresh, reloadHome } = useCustomer();
   const [visit, setVisit] = useState(0);
 
@@ -30,7 +30,7 @@ export default function NewRequestPage() {
     };
     return <LoadState failed={failed} onRetry={retry} />;
   }
-  if (active && !workerId) {
+  if (active && !username) {
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-ink/10 bg-white p-6">
         <h1 className="text-2xl font-semibold leading-9">{copy.form.busy}</h1>
@@ -47,9 +47,9 @@ export default function NewRequestPage() {
     work: Number(params.get("work")) || undefined,
   };
   const key = `${visit}-${params}`;
-  if (!workerId) return <BookingForm key={key} mode="live" {...shared} />;
+  if (!username) return <BookingForm key={key} mode="live" {...shared} />;
   return (
-    <WithWorker key={key} id={Number(workerId)}>
+    <WithWorker key={key} username={username}>
       {(worker) => (
         <BookingForm
           mode="direct"
@@ -63,19 +63,19 @@ export default function NewRequestPage() {
   );
 }
 
-function WithWorker({ id, children }: { id: number; children: (worker: WorkerProfileData) => ReactNode }) {
+function WithWorker({ username, children }: { username: string; children: (worker: WorkerProfileData) => ReactNode }) {
   const [lang] = useLanguage();
   const { worker: copy, nav } = customerContent[lang];
   const [worker, setWorker] = useState<WorkerProfileData | null>(null);
   const [error, setError] = useState<"notFound" | "failed" | null>(null);
 
   const load = useCallback(() => {
-    fetchWorkerProfile(id)
+    fetchWorkerProfile(username)
       .then(setWorker)
       .catch((err) =>
         setError(err instanceof ApiError && (err.status === 404 || err.status === 400) ? "notFound" : "failed")
       );
-  }, [id]);
+  }, [username]);
   useEffect(() => load(), [load]);
 
   if (worker) return children(worker);

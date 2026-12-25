@@ -37,7 +37,7 @@ export default function WorkerProfilePage() {
 }
 
 function SignedInOnly() {
-  const { id } = useParams<{ id: string }>();
+  const { username } = useParams<{ username: string }>();
   const router = useRouter();
   const signedIn = useSyncExternalStore(subscribeNever, () => getUserSession() !== null, () => false);
 
@@ -48,22 +48,22 @@ function SignedInOnly() {
   if (!signedIn) return null;
   return (
     <CustomerFrame>
-      <WorkerDetails key={id} id={Number(id)} />
+      <WorkerDetails key={username} username={username} />
     </CustomerFrame>
   );
 }
 
-function WorkerDetails({ id }: { id: number }) {
+function WorkerDetails({ username }: { username: string }) {
   const [lang] = useLanguage();
   const { worker: copy, nav, calendar } = customerContent[lang];
   const router = useRouter();
-  const busy = useBusyTimes(id);
   const [today] = useState(() => toDateInput(new Date()));
   const [worker, setWorker] = useState<WorkerProfileData | null>(null);
+  const busy = useBusyTimes(worker?.workerId);
   const [error, setError] = useState<"notFound" | "failed" | null>(null);
 
   const load = useCallback(() => {
-    fetchWorkerProfile(id)
+    fetchWorkerProfile(username)
       .then((data) => {
         setWorker(data);
         setError(null);
@@ -71,7 +71,7 @@ function WorkerDetails({ id }: { id: number }) {
       .catch((err) =>
         setError(err instanceof ApiError && (err.status === 404 || err.status === 400) ? "notFound" : "failed")
       );
-  }, [id]);
+  }, [username]);
   useEffect(() => load(), [load]);
 
   if (error === "notFound") {
@@ -136,7 +136,7 @@ function WorkerDetails({ id }: { id: number }) {
                       </p>
                     </div>
                     <Link
-                      href={`/requests/new?worker=${id}&gig=${gig.id}`}
+                      href={`/requests/new?worker=${username}&gig=${gig.id}`}
                       className={`flex h-12 items-center text-base ${TEXT_LINK}`}
                     >
                       {copy.book}
@@ -153,7 +153,7 @@ function WorkerDetails({ id }: { id: number }) {
             <p className="mb-3 text-base text-ink-soft">{calendar.pick}</p>
             <Calendar
               value={null}
-              onChange={(day) => router.push(`/requests/new?worker=${id}${day === today ? "" : `&day=${day}`}`)}
+              onChange={(day) => router.push(`/requests/new?worker=${username}${day === today ? "" : `&day=${day}`}`)}
               min={today}
               max={lastBookingDay()}
               busy={busyDays(busy)}
@@ -212,7 +212,7 @@ function WorkerDetails({ id }: { id: number }) {
               <li key={String(fact)}>{fact}</li>
             ))}
           </ul>
-          <Link href={`/requests/new?worker=${id}`} className={`${PRIMARY_BUTTON} mt-4`}>
+          <Link href={`/requests/new?worker=${username}`} className={`${PRIMARY_BUTTON} mt-4`}>
             {copy.book}
           </Link>
           <p className="mt-3 flex gap-2 text-sm leading-5 text-ink-soft">

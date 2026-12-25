@@ -24,6 +24,7 @@ const PATHS = {
   phone: "M6 3.5h3l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4 5.5a2 2 0 0 1 2-2Z",
   camera: "M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1ZM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  trash: "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5",
   machine: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM12 18h4M5 12.5V5h6.5l1.5 6h7v5.5M17 11V7",
 };
 
@@ -41,7 +42,21 @@ const TRADE_PATHS: Record<string, string> = {
   Carpenter: "M4 5h10.5c2.5 0 4.5 1.5 5.5 4.5h-5V11H4ZM8.5 11h4v10h-4Z",
   "Farm worker": "M12 21V10.5M12 11c0-4.2 3-6.5 8-6.5 0 5-3 7.5-8 6.5ZM12 15c0-3.2-2.5-5-8-5 0 4 3 6 8 5Z",
 };
+/** Dark enough for a white picture on top. No blue, that is the user's own place on maps. */
+const TRADE_COLORS: Record<string, string> = {
+  "Day labourer": "#b45309",
+  Mason: "#b91c1c",
+  "Mason helper": "#be185d",
+  Electrician: "#7c3aed",
+  Plumber: "#0e7490",
+  Painter: "#a21caf",
+  Carpenter: "#7c2d12",
+  "Farm worker": "#4d7c0f",
+};
 const OTHER_TRADE = "M4 8h16v11H4ZM9 8V5h6v3M4 13h16";
+
+export const tradePath = (trade: string) => TRADE_PATHS[trade] ?? OTHER_TRADE;
+export const tradeColor = (trade: string) => TRADE_COLORS[trade] ?? "#44403c";
 
 function LineIcon({ path, className }: { path: string; className: string }) {
   return (
@@ -66,5 +81,5 @@ export function Icon({ name, className = "h-6 w-6" }: { name: IconName; classNam
 
 /** Picture of a trade, so the choice does not depend on reading. */
 export function TradeIcon({ trade, className = "h-7 w-7" }: { trade: string; className?: string }) {
-  return <LineIcon path={TRADE_PATHS[trade] ?? OTHER_TRADE} className={className} />;
+  return <LineIcon path={tradePath(trade)} className={className} />;
 }

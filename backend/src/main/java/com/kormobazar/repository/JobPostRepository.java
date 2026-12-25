@@ -3,6 +3,7 @@ package com.kormobazar.repository;
 import com.kormobazar.dto.CreateJobRequest;
 import com.kormobazar.dto.JobResponses.Applicant;
 import com.kormobazar.dto.JobResponses.Job;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,9 +20,11 @@ public class JobPostRepository {
              WHERE t.job_post_id = j.id AND t.status IN ('AWAITING_PAYMENT', 'CONFIRMED', 'COMPLETED'))
             """;
 
+    /** The start has passed with free places. The customer has 12 hours to give a new time, then the post is over. */
     private static final String JOB_SQL = """
             SELECT j.id, j.title, j.description, j.wage, j.workers_needed, j.job_area, j.start_at, j.end_at,
-                   CASE WHEN j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at <= NOW() THEN 'EXPIRED'
+                   CASE WHEN j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at <= NOW()
+                        THEN CASE WHEN j.start_at > NOW() - INTERVAL '12 hours' THEN 'UNFILLED' ELSE 'EXPIRED' END
                         ELSE j.status END AS status,
                    GREATEST(0, j.workers_needed - %s) AS workers_left,
                    (SELECT COUNT(*) FROM job_applications a
@@ -85,7 +88,7 @@ public class JobPostRepository {
     /** Unanswered first, then the oldest. shortcut: shows 100 applicants, add paging when a post gets more. */
     public List<Applicant> findApplicants(Long jobId) {
         return jdbcTemplate.query("""
-                SELECT a.id, a.status, u.id AS worker_id, u.full_name, u.profile_image_url,
+                SELECT a.id, a.status, u.id AS worker_id, u.username, u.full_name, u.profile_image_url,
                        COALESCE(wp.experience_years, 0) AS experience_years,
                        ST_Distance(ST_SnapToGrid(u.location::geometry, 0.005)::geography, j.job_location) / 1000
                            AS distance_km,
@@ -104,6 +107,7 @@ public class JobPostRepository {
                         rs.getLong("id"),
                         rs.getString("status"),
                         rs.getLong("worker_id"),
+                        rs.getString("username"),
                         rs.getString("full_name"),
                         rs.getString("profile_image_url"),
                         rs.getInt("experience_years"),
@@ -128,6 +132,18 @@ public class JobPostRepository {
                 """, Long.class, status, applicationId, jobId).stream().findFirst();
     }
 
+    /** The work stays equally long. Bookings that were already made keep their own time. */
+    public void reschedule(Long jobId, OffsetDateTime startAt) {
+        jdbcTemplate.update(
+                "UPDATE job_posts SET start_at = ?, end_at = ?::timestamptz + (end_at - start_at) WHERE id = ?",
+                startAt, startAt, jobId);
+    }
+
+    public List<Long> findPendingWorkers(Long jobId) {
+        return jdbcTemplate.queryForList(
+                "SELECT worker_id FROM job_applications WHERE job_post_id = ? AND status = 'PENDING'", Long.class, jobId);
+    }
+
     /** Turns away everyone who still waits and returns them. */
     public List<Long> close(Long jobId) {
         jdbcTemplate.update("UPDATE job_posts SET status = 'CANCELLED' WHERE id = ?", jobId);
@@ -142,7 +158,7 @@ public class JobPostRepository {
         lock(jobId);
         jdbcTemplate.update("""
                 UPDATE job_applications a
-                SET status = CASE WHEN j.status = 'CANCELLED' OR j.start_at <= NOW() THEN 'REJECTED' ELSE 'PENDING' END
+                SET status = CASE WHEN j.status = 'CANCELLED' THEN 'REJECTED' ELSE 'PENDING' END
                 FROM job_posts j
                 WHERE j.id = a.job_post_id AND a.job_post_id = ? AND a.worker_id = ? AND a.status = 'ACCEPTED'
                 """, jobId, workerId);

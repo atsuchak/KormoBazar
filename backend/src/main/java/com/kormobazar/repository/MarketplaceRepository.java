@@ -1,7 +1,6 @@
 package com.kormobazar.repository;
 
 import com.kormobazar.config.MatchingProperties;
-import com.kormobazar.dto.MarketplaceResponse.EquipmentListing;
 import com.kormobazar.dto.MarketplaceResponse.LaborListing;
 import com.kormobazar.dto.WorkerProfileResponse;
 import com.kormobazar.dto.WorkerProfileResponse.BusyTime;
@@ -37,7 +36,7 @@ public class MarketplaceRepository {
         String likePattern = "%" + searchQuery.toLowerCase() + "%";
         String sql = """
                 SELECT * FROM (
-                    SELECT u.id, u.full_name, u.address, u.profile_image_url,
+                    SELECT u.id, u.username, u.full_name, u.address, u.profile_image_url,
                            wp.expected_daily_wage, wp.experience_years, wp.updated_at,
                            wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
                            STRING_AGG(CONCAT_WS(' ', c.name, c.name_bn), ' ') AS skill_text,
@@ -61,6 +60,7 @@ public class MarketplaceRepository {
                 sql,
                 (rs, rowNum) -> new LaborListing(
                         rs.getLong("id"),
+                        rs.getString("username"),
                         rs.getString("full_name"),
                         CustomerDashboardRepository.skills(rs),
                         area(rs.getString("address")),
@@ -88,67 +88,10 @@ public class MarketplaceRepository {
         return parts.size() < 2 ? null : String.join(", ", parts.subList(parts.size() - 2, parts.size()));
     }
 
-    public List<EquipmentListing> fetchEquipmentListings(String searchQuery, int limit) {
-        String likePattern = "%" + searchQuery.toLowerCase() + "%";
-        String sql = """
-                SELECT
-                    m.id,
-                    m.name,
-                    c.name AS category_name,
-                    m.description,
-                    u.full_name AS owner_name,
-                    u.address AS owner_address,
-                    m.hourly_rate,
-                    m.daily_rate,
-                    m.weekly_rate,
-                    m.operator_included,
-                    m.delivery_available,
-                    m.status
-                FROM machines m
-                JOIN categories c ON c.id = m.category_id
-                JOIN users u ON u.id = m.owner_id
-                WHERE u.is_active = TRUE
-                  AND m.status <> 'INACTIVE'
-                  AND (? = ''
-                    OR LOWER(m.name) LIKE ?
-                    OR LOWER(c.name) LIKE ?
-                    OR LOWER(COALESCE(m.description, '')) LIKE ?
-                    OR LOWER(u.full_name) LIKE ?
-                    OR LOWER(COALESCE(u.address, '')) LIKE ?)
-                ORDER BY (m.status = 'AVAILABLE') DESC, m.created_at DESC
-                LIMIT ?
-                """;
-
-        return jdbcTemplate.query(
-                sql,
-                (rs, rowNum) -> new EquipmentListing(
-                        rs.getLong("id"),
-                        rs.getString("name"),
-                        rs.getString("category_name"),
-                        rs.getString("description"),
-                        rs.getString("owner_name"),
-                        area(rs.getString("owner_address")),
-                        rs.getBigDecimal("hourly_rate"),
-                        rs.getBigDecimal("daily_rate"),
-                        rs.getBigDecimal("weekly_rate"),
-                        rs.getBoolean("operator_included"),
-                        rs.getBoolean("delivery_available"),
-                        rs.getString("status")
-                ),
-                searchQuery,
-                likePattern,
-                likePattern,
-                likePattern,
-                likePattern,
-                likePattern,
-                limit
-        );
-    }
-
     /** Everything except the services. */
     public Optional<WorkerProfileResponse> findWorkerProfile(Long workerId, List<Gig> gigs) {
         return jdbcTemplate.query("""
-                SELECT u.id, u.full_name, u.profile_image_url, u.address, u.created_at,
+                SELECT u.id, u.username, u.full_name, u.profile_image_url, u.address, u.created_at,
                        wp.bio, wp.expected_daily_wage, wp.experience_years, wp.service_radius_km,
                        wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
                        %s
@@ -164,6 +107,7 @@ public class MarketplaceRepository {
                     double average = reviews.stream().mapToInt(ReviewItem::rating).average().orElse(0);
                     return new WorkerProfileResponse(
                             rs.getLong("id"),
+                            rs.getString("username"),
                             rs.getString("full_name"),
                             rs.getString("profile_image_url"),
                             area(rs.getString("address")),

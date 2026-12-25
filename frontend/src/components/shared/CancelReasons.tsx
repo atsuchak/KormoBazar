@@ -32,6 +32,14 @@ export const CUSTOMER_REASONS: CancelReason[] = [
   "WORKER_UNREACHABLE",
   "WORKER_ASKED",
 ];
+export const RENTER_REASONS: CancelReason[] = [
+  "RENT_NOT_NEEDED",
+  "RENT_OTHER_TIME",
+  "FOUND_OTHER_MACHINE",
+  "OWNER_UNREACHABLE",
+  "OWNER_ASKED",
+];
+export const OWNER_REASONS: CancelReason[] = ["MACHINE_BROKEN", "MACHINE_NEEDED", "RENTER_UNREACHABLE", "RENTER_ASKED"];
 
 interface CancelReasonsProps {
   reasons: CancelReason[];

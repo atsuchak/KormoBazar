@@ -2,9 +2,11 @@ package com.kormobazar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -17,6 +19,7 @@ import com.kormobazar.dto.EmailVerifyResponse;
 import com.kormobazar.dto.ProfileResponse;
 import com.kormobazar.dto.ProfileResponse.GeoPoint;
 import com.kormobazar.model.UserRole;
+import com.kormobazar.service.AccountService;
 import com.kormobazar.service.ProfileService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,17 @@ class ProfileControllerTest {
 
     @MockitoBean
     private ProfileService profileService;
+    @MockitoBean
+    private AccountService accountService;
+
+    @Test
+    void onlyTheSignedInUserCanDeleteTheAccount() throws Exception {
+        mockMvc.perform(delete("/api/profile")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(accountService);
+
+        mockMvc.perform(delete("/api/profile").with(jwt().jwt(token -> token.subject("1")))).andExpect(status().isOk());
+        verify(accountService).delete(1L);
+    }
 
     @Test
     void getProfileReturnsProfileAndPostgisLocation() throws Exception {

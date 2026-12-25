@@ -3,18 +3,21 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, type ReactNode } from "react";
+import { BrandIcon } from "@/components/BrandLogo";
 import { useChats } from "@/components/chat/ChatProvider";
 import { CountBadge, useNotifications } from "@/components/notifications/NotificationProvider";
 import { RatingPrompt } from "@/components/shared/RatingPrompt";
 import { Icon } from "@/components/worker/icons";
 import { OnlineButton } from "@/components/worker/OnlineButton";
 import { RequestSheet } from "@/components/worker/RequestSheet";
+import { ShareLocation } from "@/components/worker/ShareLocation";
 import { useWorker } from "@/components/worker/WorkerProvider";
 import { chatContent } from "@/data/chatContent";
 import { notificationContent } from "@/data/notificationContent";
 import { workerContent } from "@/data/workerContent";
 import { getUserSession } from "@/lib/api";
 import { useGoBack } from "@/lib/back";
+import { useKeyboardOpen } from "@/lib/keyboard";
 import { useLanguage } from "@/lib/language";
 import { unlockRing } from "@/lib/ring";
 
@@ -22,7 +25,7 @@ const NAV = [
   { key: "home", href: "/worker", inside: ["/worker/bookings/"] },
   { key: "jobs", href: "/worker/jobs", inside: ["/worker/jobs/"] },
   { key: "messages", href: "/worker/messages", inside: ["/worker/messages/"] },
-  { key: "more", href: "/worker/more", inside: ["/worker/work", "/worker/profile", "/worker/history", "/worker/notifications"] },
+  { key: "more", href: "/worker/more", inside: ["/worker/work", "/worker/profile", "/worker/history", "/worker/applications", "/worker/notifications", "/worker/settings", "/worker/machines", "/worker/rentals"] },
 ] as const;
 
 /** Frame for every worker screen: bottom navigation and the incoming work request. */
@@ -34,6 +37,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   const { unread } = useChats();
   const { unread: news } = useNotifications();
   // An open chat needs the whole phone screen for the text box and keyboard.
+  const typing = useKeyboardOpen();
   const inChat = pathname.startsWith("/worker/messages/");
   const { home, receivedAt, connectionLost, notice, setNotice } = useWorker();
 
@@ -46,7 +50,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   return (
     <div
       onPointerDown={unlockRing}
-      className={`min-h-dvh bg-canvas text-ink ${inChat ? "" : "pb-32"} md:pb-0 md:pl-28 ${
+      className={`min-h-dvh bg-canvas text-ink ${inChat ? "" : "pb-28"} md:pb-0 md:pl-28 ${
         lang === "bn" ? "font-bangla-mode" : "font-english-mode"
       }`}
     >
@@ -65,8 +69,15 @@ export function WorkerShell({ children }: { children: ReactNode }) {
       )}
       <main className="mx-auto w-full max-w-2xl md:py-8">{children}</main>
 
-      <nav className={`${inChat ? "max-md:hidden" : ""} fixed inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 rounded-full border border-ink/10 bg-white px-1.5 shadow-lg shadow-ink/10 md:inset-y-0 md:left-0 md:right-auto md:w-28 md:rounded-none md:border-y-0 md:border-l-0 md:px-0 md:py-6 md:shadow-none`}>
-        <ul className="flex md:flex-col md:gap-2">
+      <nav className={`${inChat || typing ? "max-md:hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] border-t border-ink/10 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(21_38_28/0.08)] md:inset-y-0 md:left-0 md:right-auto md:w-28 md:rounded-none md:border-r md:border-t-0 md:px-0 md:py-6 md:shadow-none`}>
+        <Link
+          href="/worker"
+          className="mb-6 hidden flex-col items-center gap-1 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 md:flex"
+        >
+          <BrandIcon className="h-10 w-10" />
+          <span className="font-english-mode text-[13px] font-bold leading-4">KormoBazar</span>
+        </Link>
+        <ul className="mx-auto flex max-w-lg md:flex-col md:gap-2">
           {NAV.map(({ key, href, inside }) => {
             const active = pathname === href || inside.some((prefix) => pathname.startsWith(prefix));
             const link = (
@@ -104,6 +115,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         </ul>
       </nav>
 
+      <ShareLocation />
       {/* A ringing request has little time, so the rating waits for it. */}
       {home?.request ? (
         <RequestSheet key={home.request.id} request={home.request} receivedAt={receivedAt} />

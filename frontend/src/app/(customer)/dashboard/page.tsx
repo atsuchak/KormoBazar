@@ -8,18 +8,21 @@ import { KindFilter } from "@/components/customer/KindFilter";
 import { NearbyWorkers } from "@/components/customer/NearbyWorkers";
 import { RequestRow } from "@/components/customer/RequestRow";
 import { GigCard } from "@/components/customer/WorkerCard";
-import { Icon, type IconName } from "@/components/worker/icons";
+import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { customerContent } from "@/data/customerContent";
-import { fetchNearbyGigs, type GigCard as Gig, type WorkCategory } from "@/lib/api";
+import { machineContent } from "@/data/machineContent";
+import { fetchNearbyGigs, hasDeadline, isOngoing, type GigCard as Gig } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
 
-const RECENT = 3;
+const ONGOING_SHOWN = 3;
 
 export default function CustomerHomePage() {
   const [lang] = useLanguage();
-  const { home: copy, nav } = customerContent[lang];
+  const copy = customerContent[lang].home;
   const { home, requests, failed, refresh, reloadHome } = useCustomer();
+  // One choice for the map and the services below it.
+  const [kind, setKind] = useState<number | null>(null);
 
   if (!home || !requests) {
     const retry = () => {
@@ -29,61 +32,50 @@ export default function CustomerHomePage() {
     return <LoadState failed={failed} onRetry={retry} />;
   }
 
-  const current = requests.filter(({ status }) => status !== "COMPLETED");
+  // What the customer has to do within minutes comes first, then the next work.
+  const ongoing = requests
+    .filter((request) => !request.replacedBy && isOngoing(request))
+    .sort(
+      (a, b) =>
+        Number(hasDeadline(b.status)) - Number(hasDeadline(a.status)) || Date.parse(a.startAt) - Date.parse(b.startAt)
+    );
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-4">
-        <NearbyWorkers hasSavedPlace={home.profile.location !== null} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <StartLink href="/requests/new" icon="phone" title={nav.request} note={copy.callNote} />
-          <StartLink href="/jobs/new" icon="plus" title={nav.post} note={copy.postNote} />
-        </div>
-      </div>
-
-      {current.length > 0 && (
-        <section aria-labelledby="recent-title">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 id="recent-title" className="text-xl font-medium leading-8">
-              {copy.recent}
+    <div className="flex flex-col gap-7">
+      {ongoing.length > 0 && (
+        <section aria-labelledby="ongoing-title">
+          <div className="flex items-center justify-between gap-4">
+            <h2 id="ongoing-title" className="text-xl font-semibold leading-8">
+              {copy.ongoing}
             </h2>
-            <Link href="/requests" className={`text-base ${TEXT_LINK}`}>
+            <Link href="/requests" className={`flex h-11 items-center text-base ${TEXT_LINK}`}>
               {copy.all}
             </Link>
           </div>
-          <ul className="mt-3 divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
-            {current.slice(0, RECENT).map((request) => (
+          <ul className="mt-2 divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
+            {ongoing.slice(0, ONGOING_SHOWN).map((request) => (
               <RequestRow key={request.id} request={request} />
             ))}
           </ul>
         </section>
       )}
 
-      <Services categories={home.categories} />
+      <div className="flex flex-col gap-4">
+        <NearbyWorkers hasSavedPlace={home.profile.location !== null} kind={kind} />
+        <Link href="/marketplace?tab=equipment" className={`${SECONDARY_BUTTON} gap-2`}>
+          <Icon name="machine" className="h-6 w-6 text-emerald-800" />
+          {machineContent[lang].find}
+        </Link>
+        <KindFilter categories={home.categories} value={kind} onChange={setKind} colored />
+        <Services kind={kind} />
+      </div>
     </div>
   );
 }
 
-function StartLink({ href, icon, title, note }: { href: string; icon: IconName; title: string; note: string }) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center gap-4 rounded-2xl border border-ink/10 bg-white px-5 py-4 transition-colors hover:border-ink/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-    >
-      <Icon name={icon} className="h-6 w-6 text-emerald-800" />
-      <span className="min-w-0 flex-1">
-        <span className="block text-lg font-medium leading-7">{title}</span>
-        <span className="block text-base leading-6 text-ink-soft">{note}</span>
-      </span>
-      <Icon name="next" className="h-5 w-5 text-ink-soft" />
-    </Link>
-  );
-}
-
 /** Services workers have posted, nearest first. */
-function Services({ categories }: { categories: WorkCategory[] }) {
+function Services({ kind }: { kind: number | null }) {
   const [lang] = useLanguage();
   const { home: copy, nav } = customerContent[lang];
-  const [kind, setKind] = useState<number | null>(null);
   const [list, setList] = useState<{ kind: number | null; page: number; items: Gig[]; hasMore: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -108,12 +100,16 @@ function Services({ categories }: { categories: WorkCategory[] }) {
 
   return (
     <section aria-labelledby="services-title">
-      <h1 id="services-title" className="mb-3 text-xl font-medium leading-8">
-        {copy.title}
-      </h1>
-      <KindFilter categories={categories} value={kind} onChange={setKind} />
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="services-title" className="text-xl font-semibold leading-8">
+          {copy.title}
+        </h2>
+        <Link href="/marketplace?tab=labor" className={`flex h-11 items-center text-base ${TEXT_LINK}`}>
+          {copy.allWorkers}
+        </Link>
+      </div>
       {shown?.items.length === 0 && (
-        <div className="mt-4 rounded-2xl border border-ink/10 bg-white p-5">
+        <div className="mt-2 rounded-2xl border border-ink/10 bg-white p-5">
           <p className="text-lg font-medium">{copy.noGigs}</p>
           <p className="mt-1 text-base text-ink-soft">{copy.noGigsNote}</p>
           <Link href={`/jobs/new${kind ? `?work=${kind}` : ""}`} className={`mt-3 inline-block text-base ${TEXT_LINK}`}>
@@ -122,7 +118,7 @@ function Services({ categories }: { categories: WorkCategory[] }) {
         </div>
       )}
       {shown && shown.items.length > 0 && (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {shown.items.map((gig) => (
             <li key={gig.id}>
               <GigCard gig={gig} />

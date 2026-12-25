@@ -2,10 +2,10 @@ package com.kormobazar.repository;
 
 import com.kormobazar.config.MatchingProperties;
 import com.kormobazar.dto.Bill;
-import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.WorkRequestResponse.AcceptedWorker;
 import com.kormobazar.dto.WorkRequestResponse.Details;
+import com.kormobazar.model.UserRole;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -26,13 +26,23 @@ public class WorkRequestRepository {
             (r.start_at AT TIME ZONE 'Asia/Dhaka')::date > (r.created_at AT TIME ZONE 'Asia/Dhaka')::date""";
 
     /**
-     * Confirmed work can be cancelled until it starts. Work that was booked to start right away has already
-     * started then, so it gets an hour.
+     * Confirmed work can be cancelled until the worker presses start at the place of work, also after the booked time.
      */
     static final String CAN_CANCEL = """
-            r.status = 'CONFIRMED' AND r.completion_submitted_by IS NULL AND r.work_started_at IS NULL
-            AND NOW() < r.start_at + CASE WHEN r.kind = 'LIVE' OR r.start_at <= r.created_at + INTERVAL '5 minutes'
-                                          THEN INTERVAL '1 hour' ELSE INTERVAL '0' END""";
+            r.status = 'CONFIRMED' AND r.completion_submitted_by IS NULL AND r.work_started_at IS NULL""";
+
+    /** Kept as the reason of a cancellation. The customer cannot send it as an own reason. */
+    private static final String NO_SHOW = "WORKER_NO_SHOW";
+
+    /**
+     * The booked time has come and the worker has not pressed start, also when the worker claims to be done.
+     * Work that was booked to start right away gives the worker an hour to come.
+     */
+    private static final String CAN_REPORT_NO_SHOW = """
+            r.status = 'CONFIRMED' AND r.work_started_at IS NULL
+            AND r.completion_submitted_by IS DISTINCT FROM r.customer_id
+            AND NOW() >= r.start_at + CASE WHEN r.kind = 'LIVE' OR r.start_at <= r.created_at + INTERVAL '5 minutes'
+                                           THEN INTERVAL '1 hour' ELSE INTERVAL '0' END""";
 
     /** From an hour before the booked time, since workers can be early. */
     static final String CAN_START = """
@@ -49,7 +59,8 @@ public class WorkRequestRepository {
     private static final String CANCELS_OFTEN = """
             (SELECT COUNT(*) FROM work_request_history h JOIN work_requests x ON x.id = h.request_id
              WHERE x.customer_id = r.customer_id AND x.kind = 'LIVE' AND h.actor_id = x.customer_id
-               AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED') > ?""";
+               AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED'
+               AND h.cancel_reason IS DISTINCT FROM 'WORKER_NO_SHOW') > ?""";
 
     /**
      * Points of a worker for a live request. Takes the weights of distance, jobs, cancellations and price, with the
@@ -61,6 +72,9 @@ public class WorkRequestRepository {
             + ? * LEAST(e.jobs_done, 20) / 20.0
             - ? * e.jobs_cancelled / GREATEST(e.jobs_done + e.jobs_cancelled, 5)::float8
             + ? * COALESCE(LEAST(1, e.offer_amount / NULLIF(e.usual_price, 0)), 0.5)""";
+
+    private static final String COMPLETION_UNANSWERED =
+            "r.status = 'CONFIRMED' AND r.completion_submitted_at <= NOW() - make_interval(hours => ?)";
 
     private static final String BOOKING_COLUMNS = "r.id, r.kind, r.customer_id, r.assigned_worker_id, r.job_post_id, r.job_area, r.auto_accepted";
 
@@ -207,12 +221,14 @@ public class WorkRequestRepository {
                 SELECT r.id, r.kind, r.status, r.note, r.offer_amount, r.job_area, r.job_address, r.start_at, r.end_at,
                        r.auto_accepted,
                        CASE r.completion_submitted_by WHEN r.customer_id THEN 'CUSTOMER' WHEN r.assigned_worker_id THEN 'WORKER' END AS completion_by,
-                       (%s) AS cancellable, r.replaces_id IS NOT NULL AS replacement,
+                       (%s) AS cancellable, (%s) AS can_report_no_show, (%s) AS on_the_way, r.replaces_id IS NOT NULL AS replacement,
                        (SELECT n.id FROM work_requests n WHERE n.replaces_id = r.id) AS replaced_by,
                        r.work_started_at, %s,
                        ROUND(r.offer_amount * 3600 / EXTRACT(EPOCH FROM r.end_at - r.start_at) + ?) AS extra_rate,
                        CASE WHEN r.status = 'CANCELLED' THEN
-                           (SELECT CASE h.actor_id WHEN r.customer_id THEN 'CUSTOMER' WHEN r.assigned_worker_id THEN 'WORKER' END
+                           (SELECT CASE WHEN h.cancel_reason = 'WORKER_NO_SHOW' THEN 'NO_SHOW'
+                                        WHEN h.actor_id = r.customer_id THEN 'CUSTOMER'
+                                        WHEN h.actor_id = r.assigned_worker_id THEN 'WORKER' END
                             FROM work_request_history h WHERE h.request_id = r.id AND h.to_status = 'CANCELLED') END AS cancelled_by,
                        CASE WHEN r.status = 'CONFIRMED' THEN
                            (SELECT ?::numeric FROM advance_payments a WHERE a.request_id = r.id AND a.status = 'PAID')
@@ -225,7 +241,7 @@ public class WorkRequestRepository {
                            - NOW())))::int AS seconds_left,
                        (SELECT COUNT(*) FROM work_request_dispatches a
                         WHERE a.request_id = r.id AND a.sent_at >= r.created_at) AS workers_asked,
-                       w.id AS worker_id, w.full_name AS worker_name, wp.experience_years,
+                       w.id AS worker_id, w.username AS worker_username, w.full_name AS worker_name, wp.experience_years,
                        d.distance_m::float8 / 1000 AS distance_km,
                        CASE WHEN r.status = 'CONFIRMED' THEN w.phone END AS worker_phone
                 FROM work_requests r
@@ -236,7 +252,7 @@ public class WorkRequestRepository {
                 WHERE r.customer_id = ?
                 ORDER BY (r.status IN ('OPEN', 'HELD', 'AWAITING_PAYMENT', 'REQUESTED')) DESC, (r.status = 'CONFIRMED') DESC, r.id DESC
                 LIMIT ?
-                """.formatted(CAN_CANCEL, BILL_COLUMNS),
+                """.formatted(CAN_CANCEL, CAN_REPORT_NO_SHOW, CAN_START, BILL_COLUMNS),
                 (rs, rowNum) -> new Details(
                         rs.getLong("id"),
                         rs.getString("kind"),
@@ -255,6 +271,7 @@ public class WorkRequestRepository {
                         rs.getInt("workers_asked"),
                         rs.getObject("worker_id") == null ? null : new AcceptedWorker(
                                 rs.getLong("worker_id"),
+                                rs.getString("worker_username"),
                                 rs.getString("worker_name"),
                                 rs.getInt("experience_years"),
                                 rs.getObject("distance_km", Double.class),
@@ -264,6 +281,8 @@ public class WorkRequestRepository {
                         "AWAITING_PAYMENT".equals(rs.getString("status")) ? matching.advanceAmount() : null,
                         rs.getString("completion_by"),
                         rs.getBoolean("cancellable"),
+                        rs.getBoolean("can_report_no_show"),
+                        rs.getBoolean("on_the_way"),
                         rs.getString("cancelled_by"),
                         rs.getBoolean("replacement"),
                         rs.getObject("replaced_by", Long.class),
@@ -308,7 +327,7 @@ public class WorkRequestRepository {
                                (SELECT COUNT(*) FROM work_requests x
                                 WHERE x.assigned_worker_id = wp.user_id AND x.status = 'COMPLETED') AS jobs_done,
                                (SELECT COUNT(*) FROM work_requests x JOIN work_request_history h ON h.request_id = x.id
-                                WHERE x.assigned_worker_id = wp.user_id AND h.actor_id = wp.user_id
+                                WHERE x.assigned_worker_id = wp.user_id AND (h.actor_id = wp.user_id OR h.cancel_reason = 'WORKER_NO_SHOW')
                                   AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED') AS jobs_cancelled,
                                COALESCE((SELECT MIN(CASE WHEN g.price_unit = 'HOURLY'
                                                          THEN g.base_price * EXTRACT(EPOCH FROM r.end_at - r.start_at) / 3600
@@ -467,19 +486,31 @@ public class WorkRequestRepository {
                         + " FROM work_requests r WHERE r.id = ? AND ? IN (r.customer_id, r.assigned_worker_id) AND "
                         + CAN_CANCEL + " FOR UPDATE",
                 BOOKING, requestId, userId).stream().findFirst();
+        booking.ifPresent(found -> endConfirmed(requestId, userId));
+        return booking;
+    }
+
+    /** The customer says that the worker did not come. Empty when it is too early, already started or not theirs. */
+    public Optional<Booking> cancelNoShow(Long requestId, Long customerId) {
+        Optional<Booking> booking = lockOwn(requestId, customerId, CAN_REPORT_NO_SHOW);
         if (booking.isPresent()) {
-            changeStatus(requestId, "CONFIRMED", "CANCELLED", userId);
-            jdbcTemplate.update("UPDATE worker_reservations SET status = 'RELEASED' WHERE request_id = ?", requestId);
+            endConfirmed(requestId, customerId);
+            saveCancelReason(requestId, NO_SHOW, null);
         }
         return booking;
     }
 
+    private void endConfirmed(Long requestId, Long actorId) {
+        changeStatus(requestId, "CONFIRMED", "CANCELLED", actorId);
+        jdbcTemplate.update("UPDATE worker_reservations SET status = 'RELEASED' WHERE request_id = ?", requestId);
+    }
+
     /** A request is cancelled once, so there is one row. */
-    public void saveCancelReason(Long requestId, CancelRequest.Reason reason, String note) {
+    public void saveCancelReason(Long requestId, String reason, String note) {
         jdbcTemplate.update("""
                 UPDATE work_request_history SET cancel_reason = ?, cancel_note = ?
                 WHERE request_id = ? AND to_status = 'CANCELLED'
-                """, reason.name(), note, requestId);
+                """, reason, note, requestId);
     }
 
     /**
@@ -569,6 +600,14 @@ public class WorkRequestRepository {
                 """, Integer.class, requestId, workerId, longitude, latitude, matching.startRadiusMeters()).isEmpty();
     }
 
+    /** True while the worker of this user's booking could come and start, which is when the location is shared. */
+    public boolean isOnTheWay(Long requestId, Long userId, UserRole role) {
+        String side = role == UserRole.WORKER ? "r.assigned_worker_id" : "r.customer_id";
+        return !jdbcTemplate.queryForList(
+                "SELECT 1 FROM work_requests r WHERE r.id = ? AND " + side + " = ? AND " + CAN_START,
+                Integer.class, requestId, userId).isEmpty();
+    }
+
     /** Starts the booked time. Empty when it is too early, already started or not theirs. */
     public Optional<Booking> start(Long requestId, Long workerId) {
         Optional<Booking> booking = jdbcTemplate.query("""
@@ -642,12 +681,31 @@ public class WorkRequestRepository {
                   AND r.completion_submitted_by <> ?
                 FOR UPDATE
                 """, BOOKING, requestId, userId, userId).stream().findFirst();
-        if (booking.isPresent()) {
-            changeStatus(requestId, "CONFIRMED", "COMPLETED", userId);
-            jdbcTemplate.update("UPDATE work_requests SET completed_at = NOW() WHERE id = ?", requestId);
-            jdbcTemplate.update("UPDATE worker_reservations SET status = 'RELEASED' WHERE request_id = ?", requestId);
-        }
+        booking.ifPresent(found -> markCompleted(requestId, userId));
         return booking;
+    }
+
+    /** Work that one side called done long ago, without an answer from the other side. */
+    public List<Long> findUnansweredCompletions() {
+        return jdbcTemplate.queryForList(
+                "SELECT r.id FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " ORDER BY r.id LIMIT 100",
+                Long.class, matching.completionReplyHours());
+    }
+
+    /** Ends the work without the other side. Empty when they have answered in the meantime. */
+    public Optional<Booking> completeUnanswered(Long requestId) {
+        Optional<Booking> booking = jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
+                        + " FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " AND r.id = ? FOR UPDATE",
+                BOOKING, matching.completionReplyHours(), requestId).stream().findFirst();
+        booking.ifPresent(found -> markCompleted(requestId, null));
+        return booking;
+    }
+
+    /** @param actorId null when nobody answered */
+    private void markCompleted(Long requestId, Long actorId) {
+        changeStatus(requestId, "CONFIRMED", "COMPLETED", actorId);
+        jdbcTemplate.update("UPDATE work_requests SET completed_at = NOW() WHERE id = ?", requestId);
+        jdbcTemplate.update("UPDATE worker_reservations SET status = 'RELEASED' WHERE request_id = ?", requestId);
     }
 
     private Optional<Booking> lockOwn(Long requestId, Long customerId, String condition) {

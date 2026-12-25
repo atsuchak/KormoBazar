@@ -52,6 +52,8 @@ export interface UpdateProfilePayload {
   phone: string;
   /** Empty removes it. */
   bkashNumber: string;
+  /** Left out when it did not change. */
+  username?: string;
 }
 
 export interface VerifyLocationPayload {
@@ -62,6 +64,8 @@ export interface VerifyLocationPayload {
 
 export interface MarketplaceLaborItem {
   workerId: number;
+  /** Names the worker in links. */
+  username: string;
   fullName: string;
   skills: WorkCategory[];
   /** Part of town and city. The full address stays private. */
@@ -75,24 +79,8 @@ export interface MarketplaceLaborItem {
   totalReviews: number;
 }
 
-export interface MarketplaceEquipmentItem {
-  id: number;
-  name: string;
-  categoryName: string;
-  description: string | null;
-  ownerName: string;
-  ownerArea: string | null;
-  hourlyRate: number | null;
-  dailyRate: number | null;
-  weeklyRate: number | null;
-  operatorIncluded: boolean;
-  deliveryAvailable: boolean;
-  status: string;
-}
-
 export interface MarketplaceData {
   labors: MarketplaceLaborItem[];
-  equipment: MarketplaceEquipmentItem[];
 }
 
 export interface WorkerReviewItem {
@@ -135,6 +123,8 @@ export interface CustomerHome {
 /** A service a worker offers, as customers see it. */
 export interface GigCard extends Pick<Gig, "id" | "category" | "title" | "description" | "price" | "priceUnit"> {
   workerId: number;
+  /** Names the worker in links. */
+  username: string;
   workerName: string;
   workerImageUrl: string | null;
   online: boolean;
@@ -144,8 +134,8 @@ export interface GigCard extends Pick<Gig, "id" | "category" | "title" | "descri
   totalReviews: number;
 }
 
-/** The point is rounded, it is not where the worker exactly is. */
-export interface MapWorker extends GeoPoint, Omit<MarketplaceLaborItem, "area" | "averageRating" | "totalReviews"> {
+/** Someone who is online now. The point is rounded, it is not where the worker exactly is. */
+export interface MapWorker extends GeoPoint, Omit<MarketplaceLaborItem, "area" | "online" | "averageRating" | "totalReviews"> {
   distanceKm: number;
 }
 
@@ -157,7 +147,8 @@ export interface WorkerMapData {
 
 export interface JobPost {
   id: number;
-  status: "OPEN" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "EXPIRED";
+  /** UNFILLED: the start has passed with free places, the customer can give a new time. */
+  status: "OPEN" | "PARTIALLY_FILLED" | "FILLED" | "UNFILLED" | "CANCELLED" | "EXPIRED";
   title: string;
   description: string | null;
   category: WorkCategory;
@@ -175,6 +166,8 @@ export interface Applicant {
   applicationId: number;
   status: JobApplication["status"];
   workerId: number;
+  /** Names the worker in links. */
+  username: string;
   fullName: string;
   profileImageUrl: string | null;
   experienceYears: number;
@@ -199,6 +192,9 @@ export interface AppNotification {
     | "APPLICATION_ACCEPTED"
     | "APPLICATION_CONFIRMED"
     | "APPLICATION_REJECTED"
+    | "JOB_TIME_CHANGED"
+    | "MARKED_NO_SHOW"
+    | "WORKER_NO_SHOW"
     | "WORKER_ACCEPTED"
     | "WORKER_BOOKED"
     | "PAYMENT_REVIEW"
@@ -215,7 +211,20 @@ export interface AppNotification {
     | "COMPLETION_REJECTED"
     | "WORK_COMPLETED"
     | "PAYOUT_SENT"
-    | "PAYOUT_WAITING";
+    | "PAYOUT_WAITING"
+    | "RENT_REQUESTED"
+    | "RENT_ACCEPTED"
+    | "RENT_DECLINED"
+    | "RENT_EXPIRED"
+    | "RENT_CANCELLED"
+    | "RENT_HANDOVER"
+    | "RENT_HANDOVER_REJECTED"
+    | "RENT_STARTED"
+    | "RENT_RETURN"
+    | "RENT_RETURN_REJECTED"
+    | "RENT_COMPLETED"
+    | "RENT_OVERDUE"
+    | "RENT_NO_SHOW";
   /** A name, an area, a job title or an amount in taka, depending on the type. */
   subject: string;
   linkId: number;
@@ -232,6 +241,7 @@ export interface NotificationList {
 /** The phone is null until the customer has confirmed. */
 export interface AcceptedWorker {
   id: number;
+  username: string;
   fullName: string;
   experienceYears: number;
   distanceKm: number | null;
@@ -287,8 +297,12 @@ export interface WorkRequest {
   completionBy: "CUSTOMER" | "WORKER" | null;
   /** The confirmed work can still be cancelled. */
   cancellable: boolean;
-  /** Only when CANCELLED. */
-  cancelledBy: "CUSTOMER" | "WORKER" | null;
+  /** The booked time has come and the worker has not started. */
+  canReportNoShow: boolean;
+  /** The customer can see where the worker is, from an hour before the booked time until the work starts. */
+  onTheWay: boolean;
+  /** Only when CANCELLED. NO_SHOW: the worker did not come. */
+  cancelledBy: "CUSTOMER" | "WORKER" | "NO_SHOW" | null;
   /** A new search, because the worker of an earlier request cancelled. */
   replacement: boolean;
   /** The new search that took over from this request. */
@@ -320,6 +334,11 @@ export type JobPostPayload = Omit<WorkRequestPayload, "workerId" | "gigId" | "no
 /** Someone still has to do something before the booking is made or over. */
 export function isActiveRequest({ status }: WorkRequest): boolean {
   return status === "REQUESTED" || hasDeadline(status);
+}
+
+/** Not over yet: waiting for someone, or confirmed. */
+export function isOngoing(request: WorkRequest): boolean {
+  return request.status === "CONFIRMED" || isActiveRequest(request);
 }
 
 /** A countdown of minutes is running. */
@@ -364,6 +383,15 @@ export type CancelReason =
   | "WORK_IS_DIFFERENT"
   | "CUSTOMER_UNREACHABLE"
   | "CUSTOMER_ASKED"
+  | "RENT_NOT_NEEDED"
+  | "RENT_OTHER_TIME"
+  | "FOUND_OTHER_MACHINE"
+  | "OWNER_UNREACHABLE"
+  | "OWNER_ASKED"
+  | "MACHINE_BROKEN"
+  | "MACHINE_NEEDED"
+  | "RENTER_UNREACHABLE"
+  | "RENTER_ASKED"
   | "OTHER";
 
 export interface WorkItem {
@@ -488,6 +516,104 @@ export interface WorkList {
   applications: JobApplication[];
 }
 
+export const RENT_UNITS = ["DAILY", "HOURLY"] as const;
+export const MACHINE_CONDITIONS = ["NEW", "GOOD", "USED"] as const;
+
+export interface Machine {
+  id: number;
+  category: WorkCategory;
+  name: string;
+  /** Null for listings from before rentals. */
+  condition: (typeof MACHINE_CONDITIONS)[number] | null;
+  description: string | null;
+  rentUnit: (typeof RENT_UNITS)[number];
+  /** For one day or hour, like the operator fee. */
+  rate: number;
+  /** Null when no operator comes with the machine. */
+  operatorFee: number | null;
+  area: string | null;
+  /** From the saved place of the viewer. */
+  distanceKm: number | null;
+  ownerName: string;
+  /** Ids for `machinePhoto`, the first one is the cover. */
+  photos: string[];
+  /** Average of its renters, 0 without a rating. */
+  rating: number;
+  ratings: number;
+  mine: boolean;
+  /** Only for the owner. */
+  place: (GeoPoint & { address: string }) | null;
+}
+
+export type MachinePayload = Omit<Machine, "id" | "category" | "condition" | "area" | "distanceKm" | "ownerName" | "rating" | "ratings" | "mine" | "place"> &
+  GeoPoint & {
+    categoryId: number;
+    condition: (typeof MACHINE_CONDITIONS)[number];
+    address: string;
+  };
+
+export interface MyMachines {
+  machines: Machine[];
+  categories: WorkCategory[];
+  /** How far the machines are shown now. */
+  radiusKm: number;
+  /** True after too many cancelled rentals. */
+  blocked: boolean;
+}
+
+export interface Rental {
+  id: number;
+  machineId: number;
+  machineName: string;
+  photo: string | null;
+  /** True for the owner of the machine. */
+  mine: boolean;
+  otherName: string;
+  /** Null until the rental is confirmed. */
+  otherPhone: string | null;
+  startAt: string;
+  endAt: string;
+  rentUnit: Machine["rentUnit"];
+  units: number;
+  rate: number;
+  /** Null when the renter did not choose an operator. */
+  operatorFee: number | null;
+  listedPrice: number;
+  /** Less than the listed price when the renter made an offer. */
+  price: number;
+  note: string | null;
+  status:
+    | "REQUESTED"
+    | "CONFIRMED"
+    /** The owner says that the renter has the machine, the renter has to agree. */
+    | "HANDOVER_SUBMITTED"
+    | "IN_USE"
+    /** The renter says that the machine is back, the owner has to agree. */
+    | "RETURN_SUBMITTED"
+    | "COMPLETED"
+    | "DECLINED"
+    | "CANCELLED"
+    | "EXPIRED";
+  answerBy: string;
+  cancellable: boolean;
+  area: string | null;
+  /** Where to get the machine, null until the rental is confirmed. */
+  place: (GeoPoint & { address: string }) | null;
+  /** 0 without a rating. */
+  otherRating: number;
+  otherRatings: number;
+  canHandOver: boolean;
+  canReportNoShow: boolean;
+  handoverPhotos: string[];
+  returnPhotos: string[];
+  /** Started days or hours after the end, still growing while the machine is out. */
+  lateUnits: number;
+  lateFee: number;
+  lateFine: number;
+  /** True when this user has rated the other side. */
+  rated: boolean;
+}
+
 export interface ChatMessage {
   id: number;
   mine: boolean;
@@ -496,9 +622,11 @@ export interface ChatMessage {
 }
 
 export interface Chat {
-  /** The confirmed work request the chat belongs to. */
+  /** The confirmed work request the chat belongs to, or a rental id with a minus. */
   id: number;
   category: WorkCategory;
+  /** Null for work. */
+  machineName: string | null;
   otherName: string;
   lastMessage: ChatMessage | null;
   unread: number;
@@ -637,6 +765,11 @@ export async function resetPassword(token: string, password: string): Promise<vo
   await requestJson("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });
 }
 
+/** Removes the account for good. Sign out with {@link leaveAccount} afterwards. */
+export async function deleteAccount(): Promise<void> {
+  await requestJson("/api/profile", { method: "DELETE" }, true);
+}
+
 /** Signs out and opens the main page. */
 export async function leaveAccount(): Promise<void> {
   clearUserSession();
@@ -667,8 +800,34 @@ export function createWorkRequest(payload: WorkRequestPayload): Promise<{ id: nu
   }, true);
 }
 
-export async function changeWorkRequest(id: number, action: "confirm" | "complete" | "not-complete"): Promise<void> {
+export async function changeWorkRequest(id: number, action: "confirm" | "complete" | "not-complete" | "no-show"): Promise<void> {
   await requestJson(`/api/customer/work-requests/${id}/${action}`, { method: "POST" }, true);
+}
+
+/** Everything is null while the worker has not shared a location. */
+export interface WorkerLocation {
+  latitude: number | null;
+  longitude: number | null;
+  secondsAgo: number | null;
+}
+
+// A request that hangs on a bad connection must not hold up the next one.
+const LOCATION_TIMEOUT_MS = 8_000;
+
+export function fetchWorkerLocation(id: number): Promise<WorkerLocation> {
+  return requestJson<WorkerLocation>(
+    `/api/customer/work-requests/${id}/worker-location`,
+    { signal: AbortSignal.timeout(LOCATION_TIMEOUT_MS) },
+    true
+  );
+}
+
+export async function shareWorkerLocation(id: number, { latitude, longitude }: GeoPoint): Promise<void> {
+  await requestJson(
+    `/api/worker/bookings/${id}/location`,
+    { method: "POST", body: JSON.stringify({ latitude, longitude }), signal: AbortSignal.timeout(LOCATION_TIMEOUT_MS) },
+    true
+  );
 }
 
 /** The note is needed with the reason OTHER. */
@@ -703,6 +862,15 @@ export function createJobPost(payload: JobPostPayload): Promise<JobPost> {
 
 export function cancelJobPost(id: number): Promise<JobPostDetails> {
   return requestJson<JobPostDetails>(`/api/customer/jobs/${id}/cancel`, { method: "POST" }, true);
+}
+
+/** The work stays equally long. Only for an UNFILLED post. */
+export function rescheduleJobPost(id: number, startAt: string): Promise<JobPostDetails> {
+  return requestJson<JobPostDetails>(
+    `/api/customer/jobs/${id}/reschedule`,
+    { method: "POST", body: JSON.stringify({ startAt }) },
+    true
+  );
 }
 
 export function answerApplication(
@@ -747,8 +915,8 @@ export function fetchMarketplace(query?: string): Promise<MarketplaceData> {
   });
 }
 
-export function fetchWorkerProfile(workerId: number): Promise<WorkerProfileData> {
-  return requestJson<WorkerProfileData>(`/api/marketplace/workers/${workerId}`, undefined, true);
+export function fetchWorkerProfile(username: string): Promise<WorkerProfileData> {
+  return requestJson<WorkerProfileData>(`/api/marketplace/workers/${encodeURIComponent(username)}`, undefined, true);
 }
 
 export function fetchUserProfile(): Promise<UserProfileData> {
@@ -880,8 +1048,14 @@ export function updateWorkerAccount(payload: UpdateWorkerPayload): Promise<Worke
   }, true);
 }
 
-export function fetchJobs(page: number): Promise<{ items: JobItem[]; hasMore: boolean }> {
-  return requestJson<{ items: JobItem[]; hasMore: boolean }>(`/api/worker/jobs?page=${page}`, undefined, true);
+/** A null category means all kinds of work. */
+export function fetchJobs(
+  page: number,
+  category: number | null = null,
+  hideApplied = false
+): Promise<{ items: JobItem[]; hasMore: boolean }> {
+  const query = `page=${page}${category ? `&category=${category}` : ""}${hideApplied ? "&hideApplied=true" : ""}`;
+  return requestJson<{ items: JobItem[]; hasMore: boolean }>(`/api/worker/jobs?${query}`, undefined, true);
 }
 
 /** Without a point, the backend uses the worker's online or saved location. */
@@ -902,6 +1076,10 @@ export function fetchGigs(): Promise<Gig[]> {
   return requestJson<Gig[]>("/api/worker/gigs", undefined, true);
 }
 
+export async function deleteGig(id: number): Promise<void> {
+  await requestJson(`/api/worker/gigs/${id}`, { method: "DELETE" }, true);
+}
+
 /** Updates the gig when an id is given, otherwise posts a new one. */
 export function saveGig(payload: GigPayload, id?: number): Promise<Gig> {
   return requestJson<Gig>(id ? `/api/worker/gigs/${id}` : "/api/worker/gigs", {
@@ -916,6 +1094,103 @@ export function applyToJob(id: number): Promise<WorkList> {
 
 export function fetchWork(): Promise<WorkList> {
   return requestJson<WorkList>("/api/worker/work", undefined, true);
+}
+
+export function machinePhoto(id: string): string {
+  return `/api/machines/photos/${id}`;
+}
+
+/** Signed-in users get the machines near their saved place, guests the newest ones. */
+export function fetchMachines(
+  query: string,
+  category: number | null,
+  page: number
+): Promise<{ items: Machine[]; hasMore: boolean; categories: WorkCategory[] }> {
+  const params = new URLSearchParams({ page: String(page) });
+  if (query) params.set("q", query);
+  if (category) params.set("category", String(category));
+  return requestJson(`/api/machines?${params}`, undefined, getUserSession() !== null);
+}
+
+export function fetchMachine(id: number): Promise<Machine> {
+  return requestJson<Machine>(`/api/machines/${id}`, undefined, true);
+}
+
+export function fetchMachineBusyTimes(id: number): Promise<BusyTime[]> {
+  return requestJson<BusyTime[]>(`/api/machines/${id}/busy`, undefined, true);
+}
+
+export function fetchMyMachines(): Promise<MyMachines> {
+  return requestJson<MyMachines>("/api/machines/mine", undefined, true);
+}
+
+/** Updates the machine when an id is given, otherwise posts a new one. New photos are data URLs, kept ones ids. */
+export function saveMachine(payload: MachinePayload, id?: number): Promise<Machine> {
+  return requestJson<Machine>(id ? `/api/machines/${id}` : "/api/machines", {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(payload),
+  }, true);
+}
+
+export async function deleteMachine(id: number): Promise<void> {
+  await requestJson(`/api/machines/${id}`, { method: "DELETE" }, true);
+}
+
+export function rentMachine(
+  id: number,
+  payload: { startAt: string; units: number; withOperator: boolean; price: number; note: string | null }
+): Promise<Rental> {
+  return requestJson<Rental>(`/api/machines/${id}/rentals`, { method: "POST", body: JSON.stringify(payload) }, true);
+}
+
+/** As renter and as owner. Open ones first, then the newest. */
+export function fetchRentals(): Promise<Rental[]> {
+  return requestJson<Rental[]>("/api/rentals", undefined, true);
+}
+
+export function fetchRental(id: number): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}`, undefined, true);
+}
+
+export function answerRental(id: number, answer: "accept" | "decline"): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/${answer}`, { method: "POST" }, true);
+}
+
+/** Four new photos from the camera, as JPEG data URLs. */
+export function sendRentalPhotos(id: number, step: "handover" | "return", photos: string[]): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/${step}`, { method: "POST", body: JSON.stringify({ photos }) }, true);
+}
+
+export function answerRentalStep(id: number, step: "handover" | "return", answer: "confirm" | "reject"): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/${step}/${answer}`, { method: "POST" }, true);
+}
+
+export function reportRentalNoShow(id: number): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/no-show`, { method: "POST" }, true);
+}
+
+export function rateRental(id: number, rating: number): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/rating`, { method: "POST", body: JSON.stringify({ rating }) }, true);
+}
+
+/** Only the two sides of the rental may see these. */
+export async function fetchRentalPhoto(rentalId: number, photoId: string): Promise<Blob> {
+  const load = async (renew: boolean) =>
+    fetch(`/api/rentals/${rentalId}/photos/${photoId}`, {
+      headers: { Authorization: `Bearer ${await getAccessToken(renew)}` },
+      cache: "no-store",
+    });
+  let res = await load(false);
+  if (res.status === 401) res = await load(true);
+  if (!res.ok) throw new ApiError("Could not load the photo.", res.status);
+  return res.blob();
+}
+
+export function cancelRental(id: number, reason: CancelReason, note?: string): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason, note }),
+  }, true);
 }
 
 export function fetchChats(): Promise<Chat[]> {

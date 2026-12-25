@@ -15,11 +15,11 @@ import {
   type UserProfileData,
   type WorkerAccount,
 } from "@/lib/api";
-import { categoryName, formatDistance, isBkashNumber, toAsciiDigits, toBkashNumber } from "@/lib/format";
+import { categoryName, formatDistance, isBkashNumber, isUsername, toAsciiDigits, toBkashNumber } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 type ErrorKey = keyof WorkerCopy["profile"]["errors"];
-type FieldKey = "name" | "phone" | "bkash" | "skills" | "wage" | "years";
+type FieldKey = "name" | "username" | "phone" | "bkash" | "skills" | "wage" | "years";
 
 const RADIUS_OPTIONS = [5, 10, 20];
 
@@ -66,6 +66,7 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
   const { refresh } = useWorker();
   const { profile, details } = account;
   const [name, setName] = useState(profile.fullName);
+  const [username, setUsername] = useState(profile.username);
   const [phone, setPhone] = useState(profile.phone ?? "");
   const [bkash, setBkash] = useState(profile.bkashNumber ?? "");
   const [skillIds, setSkillIds] = useState(account.skillIds);
@@ -91,6 +92,7 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
     const wageValue = Number(wage);
     const yearsValue = Number(years);
     if (!name.trim()) found.name = "name";
+    if (username !== profile.username && !isUsername(username)) found.username = "username";
     if (!/^\+?[0-9\s-]{7,20}$/.test(phone.trim())) found.phone = "phone";
     if (!isBkashNumber(toBkashNumber(bkash))) found.bkash = "bkash";
     if (skillIds.length === 0) found.skills = "skills";
@@ -102,7 +104,12 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
     setStatus("saving");
     try {
       const saved = await updateWorkerAccount({
-        personal: { fullName: name.trim(), phone: phone.trim(), bkashNumber: toBkashNumber(bkash) },
+        personal: {
+          fullName: name.trim(),
+          phone: phone.trim(),
+          bkashNumber: toBkashNumber(bkash),
+          username: username === profile.username ? undefined : username,
+        },
         skillIds,
         expectedDailyWage: wageValue,
         experienceYears: yearsValue,
@@ -112,9 +119,10 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
       setStatus("saved");
       refresh();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      const code = err instanceof ApiError ? err.status : 0;
+      if (code === 409 || code === 422) {
         setStatus("idle");
-        showInvalid({ phone: "phoneTaken" });
+        showInvalid(code === 409 ? { phone: "phoneTaken" } : { username: "usernameTaken" });
       } else {
         setStatus("failed");
       }
@@ -126,6 +134,18 @@ function WorkerForm({ account, onSaved }: { account: WorkerAccount; onSaved: (ac
   return (
     <form onSubmit={save} onChange={() => setStatus("idle")} noValidate className="flex flex-col gap-6">
       <Field id="worker-name" label={copy.name} value={name} onChange={setName} error={errorOf("name")} autoComplete="name" maxLength={120} />
+      <Field
+        id="worker-username"
+        label={copy.username}
+        hint={copy.usernameHint}
+        value={username}
+        onChange={(value) => setUsername(toAsciiDigits(value).trim().toLowerCase())}
+        error={errorOf("username")}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={30}
+      />
       <Field
         id="worker-phone"
         label={copy.phone}

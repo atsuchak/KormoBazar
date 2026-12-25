@@ -15,13 +15,10 @@ import { ApiError, fetchBooking, type BookingDetails, type WorkList } from "@/li
 import { categoryName, formatDistance, formatMoney, formatWhen } from "@/lib/format";
 import { useGoBack } from "@/lib/back";
 import { useLanguage } from "@/lib/language";
-import { fetchRoute, metersBetween, watchPoint, type GeoPoint, type Route } from "@/lib/location";
+import { fetchRoute, metersBetween, REROUTE_METERS, watchPoint, type GeoPoint, type Route } from "@/lib/location";
 
 /** The rough point is rounded to about 500 m, so the real place is inside this circle. */
 const ROUGH_AREA_METERS = 500;
-
-/** The way is worked out again after this much movement. */
-const REROUTE_METERS = 30;
 
 export default function WorkerBookingPage() {
   const { id } = useParams<{ id: string }>();

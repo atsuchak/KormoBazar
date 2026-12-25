@@ -9,6 +9,7 @@ import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.JobPostRepository;
 import com.kormobazar.repository.UserRepository;
 import com.kormobazar.repository.WorkRequestRepository;
+import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -65,11 +66,25 @@ public class JobPostService {
     @Transactional
     public JobDetails cancel(Long customerId, Long jobId) {
         Job job = lockOwn(customerId, jobId);
-        if (!isActive(job)) {
+        if (!isActive(job) && !isUnfilled(job)) {
             throw new ApiException(HttpStatus.GONE, "This post is already closed");
         }
         for (Long workerId : jobPostRepository.close(jobId)) {
             notifications.notify(workerId, Type.APPLICATION_REJECTED, job.title(), jobId);
+        }
+        return details(customerId, jobId);
+    }
+
+    /** Puts a post back in the marketplace when its start has passed with free places. */
+    @Transactional
+    public JobDetails reschedule(Long customerId, Long jobId, OffsetDateTime startAt) {
+        Job job = lockOwn(customerId, jobId);
+        if (!isUnfilled(job)) {
+            throw new ApiException(HttpStatus.GONE, "The time of this post can no longer be changed");
+        }
+        jobPostRepository.reschedule(jobId, startAt);
+        for (Long workerId : jobPostRepository.findPendingWorkers(jobId)) {
+            notifications.notify(workerId, Type.JOB_TIME_CHANGED, job.title(), jobId);
         }
         return details(customerId, jobId);
     }
@@ -130,6 +145,10 @@ public class JobPostService {
 
     private void requireCustomer(Long customerId) {
         WorkRequestService.requireActive(userRepository, customerId, UserRole.CUSTOMER);
+    }
+
+    private static boolean isUnfilled(Job job) {
+        return "UNFILLED".equals(job.status());
     }
 
     private static boolean isActive(Job job) {

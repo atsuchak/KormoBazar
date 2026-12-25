@@ -18,7 +18,9 @@ public record WorkRequestResponse(Long id, String status) {
      * @param advanceAmount what confirms the booking, only while AWAITING_PAYMENT
      * @param completionBy CUSTOMER or WORKER, who says that the work is done while the other side has not answered yet, otherwise null
      * @param cancellable the confirmed work can still be cancelled
-     * @param cancelledBy CUSTOMER or WORKER, only when CANCELLED
+     * @param canReportNoShow the booked time has come and the worker has not started
+     * @param onTheWay the customer can see where the worker is, from an hour before the booked time until the work starts
+     * @param cancelledBy CUSTOMER, WORKER, or NO_SHOW when the worker did not come. Only when CANCELLED.
      * @param replacement a new search, because the worker of an earlier request cancelled
      * @param replacedBy the new search that took over from this one, otherwise null
      * @param refund taka of the advance that came back, or would come back by cancelling. Null without a paid advance.
@@ -46,6 +48,8 @@ public record WorkRequestResponse(Long id, String status) {
             Integer advanceAmount,
             String completionBy,
             boolean cancellable,
+            boolean canReportNoShow,
+            boolean onTheWay,
             String cancelledBy,
             boolean replacement,
             Long replacedBy,
@@ -58,6 +62,7 @@ public record WorkRequestResponse(Long id, String status) {
     /** @param phone null until the customer has confirmed */
     public record AcceptedWorker(
             Long id,
+            String username,
             String fullName,
             int experienceYears,
             Double distanceKm,

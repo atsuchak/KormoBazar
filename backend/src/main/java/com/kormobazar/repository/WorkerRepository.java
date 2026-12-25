@@ -276,8 +276,8 @@ public class WorkerRepository {
         return saved;
     }
 
-    /** Upcoming open posts, the worker's own kinds of work first, then nearest. */
-    public List<JobItem> findJobs(Long workerId, int limit, int offset) {
+    /** Upcoming open posts, the worker's own kinds of work first, then nearest. A null category means all. */
+    public List<JobItem> findJobs(Long workerId, Long categoryId, boolean hideApplied, int limit, int offset) {
         return jdbcTemplate.query("""
                 SELECT j.id, j.title, j.description, j.wage, j.workers_needed - %s AS workers_needed, j.job_area,
                        j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
@@ -289,10 +289,12 @@ public class WorkerRepository {
                 LEFT JOIN worker_profiles wp ON wp.user_id = u.id
                 LEFT JOIN worker_skills ws ON ws.worker_id = u.id AND ws.category_id = j.category_id
                 WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW()
+                  AND (?::bigint IS NULL OR c.id = ?::bigint)
+                  AND NOT (? AND EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = u.id))
                 ORDER BY (ws.worker_id IS NULL), distance_km NULLS LAST, j.start_at, j.id
                 LIMIT ? OFFSET ?
                 """.formatted(JobPostRepository.PLACES_TAKEN),
-                JOB_ITEM, workerId, limit, offset
+                JOB_ITEM, workerId, categoryId, categoryId, hideApplied, limit, offset
         );
     }
 
@@ -383,6 +385,12 @@ public class WorkerRepository {
                 gig.title().trim(), gig.description(), gig.price(), gig.priceUnit().name(), gigStatus(gig),
                 gigId, workerId, gig.categoryId()
         ) == 1;
+    }
+
+    /** False when the gig is not this worker's. */
+    public boolean deleteGig(Long workerId, Long gigId) {
+        return jdbcTemplate.update(
+                "DELETE FROM service_offerings WHERE id = ? AND provider_id = ?", gigId, workerId) == 1;
     }
 
     private static String gigStatus(GigRequest gig) {
