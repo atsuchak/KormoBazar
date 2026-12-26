@@ -22,14 +22,14 @@ public class JobPostRepository {
 
     /** The start has passed with free places. The customer has 12 hours to give a new time, then the post is over. */
     private static final String JOB_SQL = """
-            SELECT j.id, j.title, j.description, j.wage, j.workers_needed, j.job_area, j.start_at, j.end_at,
+            SELECT j.id, j.title, j.description, j.wage, j.workers_needed, j.job_area, j.start_at, j.end_at, j.hidden_reason,
                    CASE WHEN j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at <= NOW()
                         THEN CASE WHEN j.start_at > NOW() - INTERVAL '12 hours' THEN 'UNFILLED' ELSE 'EXPIRED' END
                         ELSE j.status END AS status,
                    GREATEST(0, j.workers_needed - %s) AS workers_left,
-                   (SELECT COUNT(*) FROM job_applications a
-                    WHERE a.job_post_id = j.id AND a.status = 'PENDING') AS pending_applications,
-                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn
+                   (SELECT COUNT(*) FROM job_applications a JOIN users w ON w.id = a.worker_id
+                    WHERE a.job_post_id = j.id AND a.status = 'PENDING' AND w.suspended_at IS NULL) AS pending_applications,
+                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon
             FROM job_posts j
             JOIN categories c ON c.id = j.category_id
             WHERE j.customer_id = ?
@@ -47,7 +47,8 @@ public class JobPostRepository {
             rs.getString("job_area"),
             WorkerRepository.time(rs, "start_at"),
             WorkerRepository.time(rs, "end_at"),
-            rs.getInt("pending_applications")
+            rs.getInt("pending_applications"),
+            rs.getString("hidden_reason")
     );
 
     private final JdbcTemplate jdbcTemplate;
@@ -99,7 +100,7 @@ public class JobPostRepository {
                 JOIN job_posts j ON j.id = a.job_post_id
                 JOIN users u ON u.id = a.worker_id
                 LEFT JOIN worker_profiles wp ON wp.user_id = u.id
-                WHERE a.job_post_id = ?
+                WHERE a.job_post_id = ? AND (a.status <> 'PENDING' OR u.suspended_at IS NULL)
                 ORDER BY (a.status = 'PENDING') DESC, a.id
                 LIMIT 100
                 """,

@@ -2,7 +2,7 @@
 
 ## Software Requirements Specification (SRS)
 
-**Version:** 0.7  
+**Version:** 0.15  
 **Status:** Revised implementation baseline  
 **Project type:** Location-based, two-sided digital marketplace  
 **Primary platforms:** Mobile-first responsive web application / Progressive Web App (PWA)
@@ -82,7 +82,6 @@ The first usable release must include:
 
 ### 4.2 Later releases, not MVP blockers
 
-- Machinery deposits, inspections, and damage claims. Listings and rental booking are built, see Section 16.
 - Advanced recurring home-service schedules and category-specific capacity rules.
 - Group booking enhancements and group chat.
 - AI-assisted search and job-description generation.
@@ -139,7 +138,7 @@ Do not introduce microservices. Use a modular monolith in Spring Boot. Do not ad
 - The signup form asks for name, email, password, and account type (Customer or Worker). The first username is the part of the email before the "@", with a number behind it when it is taken. An email name that is too short or only a number gets a generated username.
 - Users can change their username in the profile. No two accounts share one. It has 3 to 30 small letters, numbers, dots or underscores, with at least one letter. Links to a worker use the username.
 - Phone number and address are added later from the profile.
-- Phone number is required before a worker goes online or applies for work. It is not verified by OTP, because SMS has a cost.
+- Phone number is required before a worker goes online or applies for work, and before a customer posts a job. It is not verified by OTP, because SMS has a cost.
 - Email is verified through a link sent to the account email.
 - A forgotten password is reset through an emailed link that works once and for 30 minutes. It signs the user out everywhere.
 - Emails are sent only for email verification, password reset, a paid advance booking, and the customer's invoice after completed work. All other news uses in-app and push notifications.
@@ -203,18 +202,21 @@ A job post includes:
 - Optional requirements.
 - Status: open, partially filled, filled, waiting for a new time, cancelled, or expired.
 
+The customer needs a phone number in the profile before posting a job.
+
 One post takes at most 50 workers. A booked worker takes one place, and the place opens again when that booking is cancelled or expires. Completed work keeps its place. A full post is not shown to workers.
 
 When the start time passes with free places, the post is hidden from workers and the customer is asked for a new start time or to close it. A new time keeps the duration, and waiting applicants are notified. Workers who are already booked keep their own time. Without an answer the post expires 12 hours after its start time (initial default).
 
 A provider's own service stays visible while the provider is working. Only the booked time is blocked in the calendar.
 
-Providers can discover relevant job posts and apply. A job application does not itself reserve the provider's availability.
+Providers can discover relevant job posts and apply. They see the photo of the customer on a post, the name only once there is a booking. A job application does not itself reserve the provider's availability.
 
 ### 7.3 Job applications and price offers
 
 - Providers can submit an application to a job post.
 - A customer can review and accept or reject applications.
+- A provider who cancelled the booking of a job post can apply to it again while it is open, and the home screen keeps suggesting it, since the provider may have time again. A provider whom the customer rejected, or who did not come, cannot.
 - Application status and history must be stored.
 - A price offer can be submitted where the job allows negotiation.
 - An offer does not reserve a slot until the required booking flow creates a temporary hold.
@@ -357,6 +359,13 @@ The MVP supports real-time and advance labor bookings. Their confirmation rules 
 10. If payment fails, is abandoned, or the hold expires, the request expires and the slot is released. Any late payment callback must be reconciled safely and must not create a conflicting booking.
 11. Contact details and booking communication are unlocked according to the confirmed-booking policy.
 
+**Several days of one provider (product owner decision):**
+
+- The customer can choose up to 10 days at once. The booking payment is BDT 500 **once**, for any number of days. One verified payment confirms all of them.
+- All days are booked together or not at all, at the listed price of the provider, with the same start time and duration. Each day is then its own booking, with its own start, completion, bill and review.
+- The BDT 500 counts towards the price of the last day.
+- If today is one of the days, it needs no payment. The provider is asked for it separately, as for any booking for today.
+
 ### 10.3 Temporary slot hold and timeout rules
 
 - The hold begins only after provider acceptance.
@@ -458,7 +467,7 @@ Store at minimum:
 
 - Provider cancellation of a confirmed advance booking returns the full booking payment to the customer.
 - Customer cancellation splits the booking payment as described in Section 13.2.
-- A correct payment that arrives too late or twice is returned in full. A risky or wrong payment waits for review.
+- A correct payment that arrives too late or twice is returned in full. A risky or wrong payment waits for review by an admin (Section 19.6).
 - Refunds and shares go to the bKash number in the user's profile. Without a number they wait until one is saved.
 - While SSLCommerz runs in sandbox mode, refunds are recorded and announced, but no real money moves.
 - Failed or expired booking attempts must not be treated as confirmed bookings.
@@ -511,6 +520,7 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 - Customer cancels a confirmed advance booking: of the BDT 500, 200 go back to the customer, 200 go to the provider and 100 stay with KormoBazar. The amounts are configurable.
 - Provider cancels a confirmed advance booking: the customer gets the full BDT 500 back. No replacement search starts.
 - Either side can cancel confirmed work until the provider has pressed "Start work" at the place of work, also after the booked start time. Nobody can cancel once one side has said that the work is done.
+- Several days with one payment (product owner decision): each day can be cancelled on its own. While other days are left, nobody gets money and the BDT 500 stays with them, no matter which side cancelled or did not come. When the last day that is left ends this way, the rules above apply to it.
 
 ### 13.3 Real-time cancellation
 
@@ -531,6 +541,8 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 5. It counts like a cancellation by the provider in the internal ranking (Section 9.2). The public star rating does not change.
 6. The customer is asked to book another provider from the marketplace. No replacement search starts. The place in a job post opens again.
 7. The provider is notified.
+
+**Appeal (user decision):** A provider, machine owner or renter who was marked as a no-show can disagree once within 7 days. An admin accepts or rejects it with a reason that the user reads. An accepted no-show no longer counts in the ranking, the numbers of the user, or the search radius of an owner. The booking or rental stays cancelled and no money moves.
 
 **Customer does not come:** a review workflow is not built yet. Such a report must not automatically penalize the customer.
 
@@ -596,7 +608,7 @@ Critical notifications must be stored so users can see them after reconnecting.
 
 - Customer and provider can communicate after the applicable booking confirmation/contact-unlock condition.
 - Messages must be associated with a booking or job.
-- Users can report abusive messages.
+- Users can report abusive messages. See Section 19.7.
 - Chat access follows booking and membership permissions.
 - A phone-call button may open the device's native dialer with the number prefilled. The app must not silently place a call.
 
@@ -608,7 +620,7 @@ Critical notifications must be stored so users can see them after reconnecting.
 - Ratings must be linked to a valid booking.
 - Prevent duplicate ratings for the same party and booking.
 - Allow users to report abusive or fraudulent reviews.
-- Admin can review reported content.
+- Admin can review reported content. A hidden review is not shown and does not count in the rating.
 - Rating and reliability score must remain separate.
 
 ## 16. Machinery Rental
@@ -619,8 +631,8 @@ The rules in this section are decisions of the product owner. They replace the e
 |---|---|
 | Listings, search, calendar, requests, offers, cancellation (16.1 to 16.4) | Built |
 | Chat, handover and return (16.6), late return amounts (16.7), ratings (16.8) | Built |
-| Deposit (16.5), collecting the late fine | Next |
-| Damage reports and appeals (16.9) | Needs the admin panel |
+| Deposit (16.5), collecting the late fine | Built, with the SSLCommerz sandbox |
+| Damage claims (16.9) and appeals of blocked owners (16.4) | Built |
 
 ### 16.1 Owners and listings
 
@@ -632,7 +644,7 @@ The rules in this section are decisions of the product owner. They replace the e
 - Optional: a description, and an operator with an own fee for the same unit.
 - The category is chosen from a short list of groups: vehicles and heavy machines, farming, construction, tools, power and others. The owner writes the kind of machine, such as a grinder, in the name.
 - One listing is one machine.
-- Customers see only the area until the rental is confirmed.
+- Customers see only the area until the rental is confirmed by the deposit.
 - An owner can change a listing at any time. Requests that were already sent keep their price. A machine with a confirmed rental cannot be removed.
 
 ### 16.2 Operator
@@ -648,24 +660,29 @@ The rules in this section are decisions of the product owner. They replace the e
 - The owner can only accept or decline. Only the renter can propose a price, and can send a new request after a decline.
 - A request does not reserve the machine. Accepting it does, and the database prevents overlapping rentals. Other requests for the same time are declined and their renters notified.
 - A request without an answer expires after 24 hours, at the latest at the start of the rental, or at the end of the first day for rent by the day (initial defaults).
-- After acceptance both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
+- After the deposit is paid both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
 
 ### 16.4 Cancellation
 
 - Both sides must give a reason. A renter can withdraw a request that has no answer yet at no cost.
-- **Renter cancels a confirmed rental:** the deposit is split into BDT 200 for the owner, BDT 200 back to the renter, and BDT 100 for KormoBazar. Until the deposit is built, nothing is charged.
+- **Renter cancels a confirmed rental:** the deposit is split into BDT 200 for the owner, BDT 200 back to the renter, and BDT 100 for KormoBazar. The same split applies when the renter does not come.
 - **One side does not come:** when the first day has passed without a handover, or the first hour for rent by the hour, the other side can report it. The rental is cancelled at once and it counts like a cancellation by the side that did not come. The one who reports gets no penalty.
-- A rental without a handover or a report is closed one day after its end, without a penalty for anyone (initial default).
-- **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full.
-- Below 10 km the account is banned, and the owner can appeal to an admin. Until the admin panel exists, the owner is only blocked from renting out machines and from accepting requests, because nobody could lift a ban of the whole account.
+- A rental without a handover or a report is closed one day after its end, without a penalty for anyone (initial default). The deposit goes back to the renter in full.
+- **Before the deposit is paid:** the renter can withdraw at no cost. The owner cannot step back during these 20 minutes.
+- **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full, also when the owner does not come.
+- Below 10 km the owner is blocked from renting out machines and from accepting requests. The rest of the account stays open.
+- The app does not tell owners the distance (user decision), only admins see it. Before cancelling, owners read that doing it often blocks them.
+- A blocked owner can appeal once for each block. An admin accepts or rejects it with a reason that the owner reads. After an accepted appeal the owner starts again with 20 km. The history stays, but only later cancellations count. A rejected appeal is final for that block.
 
 ### 16.5 Deposit
 
 - After the owner accepts, the renter has 20 minutes to pay BDT 500 online. The machine is blocked for others during this time. Without the payment the booking ends and the machine is free again.
-- The payment must be verified on the backend before the rental is confirmed.
+- The time to pay ends earlier when the rental itself ends earlier.
+- The payment must be verified on the backend before the rental is confirmed. A valid payment that comes too late or twice is refunded in full. One that is not valid goes to an admin (Section 19.6).
+- The deposit is shared out once, when the rental is completed or cancelled. Rentals that were confirmed before there were deposits go on without one.
 - Without damage, the deposit counts towards the rent. The renter pays BDT 500 less to the owner, and the system gives the BDT 500 to the owner.
 - When the whole rent is below BDT 500, the renter gets the rest of the deposit back. After a late return, the rent for the extra time and the fine are taken off first.
-- With reported damage, an admin decides about the deposit (Section 16.9).
+- With reported damage, the deposit is held until an admin has decided (Section 16.9).
 - The rest of the rent is paid in cash.
 - KormoBazar takes nothing from a rental that goes well. It only gets BDT 100 when the renter cancels (Section 16.4) and the fine for a late return (Section 16.7).
 
@@ -681,7 +698,9 @@ The rules in this section are decisions of the product owner. They replace the e
 - The renter pays the total rent divided by the booked days for every extra day, plus a fine of BDT 100 once per rental. The owner gets the rent for the extra time and KormoBazar gets the fine. Rent by the hour works the same way with hours.
 - A day or hour that has started counts in full. The time stops when the renter submits the return.
 - Both sides are notified when a machine is overdue. An overdue machine stays taken in the calendar, and the next renter gets it only after it is back.
-- The app shows these amounts. Collecting the fine comes with the deposit.
+- The app shows these amounts and the cash that is left to pay.
+- After the end, the owner can report once that the machine is not back. The renter is told, and admins see it with the overdue machines. An admin then calls the renter or sends a reminder.
+- An admin cannot end a rental. The deposit is held until the machine is returned.
 - KormoBazar keeps the fine from the BDT 500 deposit and never relies on cash for it. The owner then gets BDT 400 from the deposit, and the renter pays the owner everything else in cash, including the BDT 100 that is missing from the deposit.
 - Example: rent BDT 2,000 for 2 days, returned 1 day late. The renter owes 2,000 + 1,000 + 100 = BDT 3,100. The deposit covers 500, so the renter pays BDT 2,600 in cash. The owner gets 400 + 2,600 = BDT 3,000 and KormoBazar gets BDT 100.
 
@@ -693,14 +712,17 @@ The rules in this section are decisions of the product owner. They replace the e
 
 ### 16.9 Damage
 
-- If the handover and return photos differ, the owner can report it to an admin.
-- The admin compares both sets of photos and decides. The decision and its reason are recorded.
+- Instead of confirming the return, the owner can report damage with a text and an amount, within the 12 hours of the return. Only one report for each rental.
+- The renter reads the text and the amount and can answer once. Only admins read that answer. An admin can decide without it.
+- Until the decision the rental is disputed: the deposit is held, the 12 hour rule stops, nobody can end or cancel the rental, and the chat stays open. The machine can be booked again for the time after the booked end.
+- The admin compares both sets of photos and approves the amount, lowers it, or rejects the claim, never more than the owner asked for. The decision, its reason and both statements are recorded. Both sides read the reason, and the decision is final.
+- An approved amount is added to the rent, and the deposit counts once towards the sum. The renter pays the rest to the owner in cash. The rules for a late return stay the same (Section 16.7).
+- Example: rent BDT 2,000 and damage BDT 800. The owner gets the BDT 500 of the deposit and BDT 2,300 in cash.
 - Normal wear is not damage. AI must never make the final decision.
 
 ### 16.10 States
 
-- Built: requested, confirmed, handover submitted, in use, return submitted, completed, declined, cancelled, expired.
-- Later: awaiting deposit, disputed.
+- Built: requested, awaiting deposit, confirmed, handover submitted, in use, return submitted, disputed, completed, declined, cancelled, expired.
 - Every change is recorded with the actor, the time, and the reason of a cancellation.
 
 ## 17. Home Services, Later Phase
@@ -747,9 +769,105 @@ MVP admin capabilities:
 - Configure supported matching, search, response-window, hold-duration, and booking-payment settings.
 - View basic operational activity.
 
-Later-phase capabilities include machinery inspection/damage-claim review, advanced verification, demand analytics, and expanded policy management.
+Later-phase capabilities include advanced verification, demand analytics, and expanded policy management.
 
 All sensitive admin actions must be recorded in an audit log.
+
+### 19.1 Access
+
+- There is one admin role. Nobody can sign up as an admin.
+- Admins sign in on their own page with a code sent to their email. They have no password.
+- The admin address is a server setting. Its first sign-in makes the account an admin, unless it still has confirmed work or rentals.
+- The backend checks the role in the database on every admin request. Admins cannot use the customer or worker area.
+
+### 19.2 Users
+
+- Admins search and filter users and see their profile, ratings, work, job posts, gigs, machines, rentals, payments, cancellations and no-shows. bKash numbers are masked.
+- Admins can warn a user, suspend a user, end a suspension and write internal notes. Each needs a text. The user reads the reason of a warning or suspension, but never a note.
+- An admin cannot warn or suspend another admin or the own account.
+
+### 19.3 Suspension
+
+- A suspended user can still sign in and finish confirmed work and rentals, including payment, chat, completion, handover and return. A booking that the worker has accepted can still be confirmed and paid.
+- Everything new is blocked: requests, job posts, applications, gigs, machines, rentals, accepting and going online.
+- Open job posts and unanswered requests are closed and the other side is told. They stay closed when the suspension ends.
+- Gigs, machines and the worker are hidden from others during the suspension.
+- A suspended user cannot delete the account.
+
+### 19.4 Audit log
+
+- It keeps the admin, action, target, reason, old and new values, and time. An action that cannot be logged is not done.
+- The database refuses to change or delete entries.
+
+### 19.5 Bookings
+
+- Admins see work requests, job posts and rentals with filters for status, kind, category and day of creation, and search by ID or by the name of either side. These pages are read only.
+- Work shows both sides, address, price, extra time, timeline with actor and cancel reason, asked workers, the replaced request, payments and payouts. A job post shows applicants and the work that came from it.
+- A rental shows its timeline, the late return, and the handover and return photos side by side, the deposit with its settlement, payments and payouts. Besides the two sides of the rental, only admins can open these photos.
+
+### 19.6 Payments
+
+- Admins see all payments and payouts. bKash numbers are masked. As long as payouts are only recorded, the panel says so.
+- Totals follow the payments that arrived in the chosen period: received = refunded to customers + paid to workers and machine owners + held for confirmed work and rentals + kept by KormoBazar. Deposits of rentals are part of all payment lists, totals and exports. Payments in review and closed ones are not counted.
+- The amount, currency and risk that the gateway reports are stored with the payment.
+- For a payment in review an admin either refunds exactly the amount that arrived, or closes it as not valid. Both need a reason, are final, and never confirm the booking. The customer is told the result, but not the reason.
+- When the amount that arrived is not known or not in taka, it cannot be refunded in the panel.
+- An account with a payment in review cannot be deleted.
+
+### 19.7 Reports
+
+- Signed-in users can report a worker profile, a review, a gig, a job post they applied to, a machine or a chat they are part of. They choose a reason, "Something else" needs a text. The limit is 10 reports per day, and one open report per user and target.
+- The report keeps a copy of the content, so a later change does not hide it. A chat report keeps up to the latest 200 messages. An admin opens them in a step of its own, which is written to the audit log.
+- An admin dismisses the report, hides the content, warns or suspends the user. One decision closes all open reports on the same target.
+- The reporter is told that the report was looked at, without the result. The reported user never learns who reported.
+- When an account is deleted, the copy stays until the case is closed and is then removed.
+
+### 19.8 Disputes about completion
+
+- After one side has rejected "the work is done", either side can ask KormoBazar for help and write what happened. The other side can answer once.
+- From then on nobody can end, cancel or start the work or report a no-show, and the 12 hour rule stops, until an admin decides.
+- Decisions: completed, completed with the extra time of the last "work is done", cancelled with the customer at fault, or cancelled with the worker at fault. Payouts follow the normal rules for completion and cancellation (Sections 12.4 and 13.2). It counts as a cancellation only for the side at fault, and no replacement search starts.
+- Both sides read the reason. A decision is final.
+
+- Damage claims of rentals and appeals of blocked owners have their own lists (Sections 16.9 and 16.4). Overdue machines are listed with the next rental of the same machine and the phone number of the renter. The ones that the owner reported come first. A reminder to the renter needs a text and is in the audit log.
+- Admins can read the chat of work with a dispute and of a rental with a damage claim, each on purpose. Every reading is in the audit log.
+
+### 19.9 Hidden content
+
+- Admins can hide and show gigs, job posts, machines and reviews with a reason that the owner reads.
+- Hidden content is not in any public list, page, map or rating. Its owner still sees it, with the reason.
+- Agreed work and rentals go on. Unanswered applications and rental requests stay, but cannot be accepted while it is hidden.
+
+### 19.10 Categories
+
+- Admins can add and rename categories and switch them off and on, each with a reason. They cannot be deleted.
+- A switched off category cannot be chosen for anything new. Its gigs are hidden from customers. Open job posts and listed machines go on.
+
+### 19.11 Dashboard and insights
+
+- The start page shows open reports, disputes, no-show appeals, damage claims, owner appeals, reported overdue machines and payments to review with the age of the oldest. Then numbers for today, 7 or 30 days, compared with the days before up to the same time of day: new users, work requests, confirmed, completed, cancelled, rentals and the money kept, and the workers who are online now.
+- The demand map compares live requests and bookings of one worker with the workers who live in the same square of about 2 km. Squares with fewer than 3 customers are not shown.
+- Live requests that ended without a worker are listed by area and category with count, share, usual hour and cause: nobody was nearby, nobody accepted, or the customer cancelled during the search.
+- Suspicious activity shows 2 or more accounts with one bKash number, 5 or more confirmed bookings given up or missed in 30 days, and two users who gave each other 5 stars 3 times or more in both directions. The limits are in the server configuration. These are only hints. An admin can mark one as checked, and it comes back when something new happens.
+
+### 19.12 Settings
+
+- Admins can change the response window, slot hold, search radius (first, step, last), search time, the advance and its two shares for a cancellation by the customer. Each value has a range, the first radius cannot be larger than the last, and the shares together cannot be more than the advance.
+- A change counts at once without a restart. A booking keeps the advance and shares it was made with.
+
+### 19.13 Announcements
+
+- Admins can send a message in Bangla and English to everybody, all customers or all workers, after a preview with the number of people. It shows in the app, and as a push message if chosen. No email.
+- It is sent in batches, never twice to the same person, and cannot be taken back. Suspended users get it, admins and deleted accounts do not.
+
+### 19.14 CSV export
+
+- Work, job posts, rentals, payments and payouts can be exported with the current filters. bKash numbers are masked and addresses are left out. Every export is written to the audit log.
+
+### 19.15 Call requests
+
+- A visitor without an account can leave a mobile number and an optional question on the landing page. The limit is 3 requests per number and 300 in total within 24 hours (initial defaults).
+- Admins see who waits for a call, the oldest first, call the number and mark it as called with a short note. The mark is in the audit log.
 
 ## 20. AI Integration, Later Phase
 
@@ -758,7 +876,7 @@ Google Gemini may later support:
 - Natural-language search understanding.
 - Turning rough job descriptions into structured fields.
 - Bangla/English query assistance.
-- FAQ and platform guidance.
+- FAQ and platform guidance. The chatbot on the landing page is only the screen for it so far: it shows the answers of the FAQ and offers to leave a number.
 
 AI must not independently confirm bookings, override availability, determine payments, decide disputes, or bypass authorization. Core matching, booking, scheduling, and payment rules remain deterministic backend logic.
 
@@ -801,7 +919,9 @@ AI must not independently confirm bookings, override availability, determine pay
 
 ### 21.5 Visual design
 
-- Light green theme. Primary action: Tailwind `emerald-700`. Page background on mobile home and account screens: `#eef7f0`. Text: `#15261c`, secondary text: `#4b5e52`.
+- Theme "Lagoon and Clay" for the landing, account, customer and worker screens: main surfaces `#0a7a81` and main action `#b85a32`, both with white text, page `#f5f9f9`, text `#0f2a2d`. The full palette and the rules for its use are in `docs/ui-redesign-plan.md`.
+- Worker screens use the same colors with their own layout: no banner, and a navigation bar that is lagoon when online and white when offline, always with the state in words.
+- The admin screens keep the light green theme until their own redesign: primary action Tailwind `emerald-700`, text `#15261c`, secondary text `#4b5e52`.
 - White inputs and cards. No decorative gradients, glows, or emoji.
 - Phones open on an app-style home screen with the logo, sign up, sign in, and help. Larger screens open on the landing page.
 
@@ -884,8 +1004,7 @@ The detailed ERD will be produced after the MVP requirements are approved.
 - Machine, MachinePhoto (built)
 - MachineRental, MachineRentalHistory (built)
 - MachineRentalPhoto, MachineRentalReview (built)
-- MachineDamageReport
-- MachineDeposit
+- MachineDamageClaim, OwnerAppeal, MachineDeposit (built)
 - RecurringSchedule
 - Verification
 - DemandInsight
@@ -986,10 +1105,7 @@ The exact relationship between Booking and BookingProvider must be finalized in 
 
 - Machinery listings, availability, offers, and rental booking (built).
 - Chat, handover, return, and ratings of rentals (built).
-- Machinery deposit.
-- Handover and return photo inspections.
-- Damage claims and admin/moderator review.
-- Late fine and appeals of blocked owners.
+- Machinery deposit, late fine, damage claims, and appeals of blocked owners (built).
 - Recurring home-service schedules and capacity rules.
 
 ### Phase 8: Advanced Features
@@ -1040,6 +1156,7 @@ Do not invent answers to these items. Keep relevant implementation configurable 
 | Provider payout | **OPEN:** Who receives platform-collected funds, by what method, and on what schedule? |
 | Platform commission | **OPEN:** Whether commission exists, rate/type, and who pays it |
 | Group booking amount | **OPEN:** BDT 500 once per group/job or once per worker booking? |
+| Several days of one provider | Decided: BDT 500 once, taken off the last day. See Sections 10.2 and 13.2 |
 | Partial group cancellation/refund | **OPEN:** Refund and replacement treatment when only some workers cancel |
 | Customer advance-booking cancellation | Decided: 200 customer, 200 provider, 100 KormoBazar. See Section 13.2 |
 | BDT 500 amount | Initial proposed amount; admin-configurable and subject to approval |
@@ -1048,8 +1165,8 @@ Do not invent answers to these items. Keep relevant implementation configurable 
 | Search radius | Initial default 5 km, expand by 5 km up to 20 km; tune by category/area |
 | Matching weights | Configurable; finalize after realistic testing |
 | SMS provider and cost | **OPEN:** Select provider and decide which events require SMS |
-| No-show grace/response window | Provider: decided, Section 13.4. Customer: **OPEN:** Define evidence, grace period, response window, and penalties |
-| Task completion dispute window | The other party has 12 hours to answer, then the booking is completed. **OPEN:** Escalation of a disputed completion |
+| No-show grace/response window | Provider and machine rentals: decided with an appeal, Section 13.4. Customer of work: **OPEN:** Define evidence, grace period, response window, and penalties |
+| Task completion dispute window | The other party has 12 hours to answer, then the booking is completed. Escalation: decided, Section 19.8 |
 | Provider payout and refund reconciliation | **OPEN:** Define production settlement and failure handling |
 | Machinery owner application | Decided: no approval, customers and workers can rent out. See Section 16.1 |
 | Operator account policy | Decided: arranged by the owner, no operator account. See Section 16.2 |
@@ -1084,4 +1201,4 @@ Treat this SRS as the product requirements baseline.
 
 ---
 
-**Document note:** SRS v0.7 adds chat, handover, return, late return, and ratings of machinery rental. SRS v0.6 replaces the draft of machinery rental with the decisions of the product owner. SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.
+**Document note:** SRS v0.15 replaces the visual theme of the landing, account and customer screens in Section 21.5. SRS v0.7 adds chat, handover, return, late return, and ratings of machinery rental. SRS v0.6 replaces the draft of machinery rental with the decisions of the product owner. SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.

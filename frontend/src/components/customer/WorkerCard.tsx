@@ -55,33 +55,33 @@ interface CompactCardProps extends Partial<Rating> {
   facts: (string | null | undefined)[];
 }
 
-/** The one card for workers and their services. The whole card opens the worker. */
+/** The one row for workers and their services. The whole row opens the worker. */
 function CompactCard({ username, name, image, online, price, unit, work, facts, averageRating, totalReviews }: CompactCardProps) {
   const [lang] = useLanguage();
   const line = facts.filter(Boolean).join(" · ");
   return (
     <Link
       href={`/marketplace/workers/${username}`}
-      className="flex h-full items-center gap-3 rounded-2xl border border-ink/10 bg-white p-4 transition-colors hover:border-ink/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+      className="flex h-full items-center gap-4 border-b border-ink/10 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:outline-emerald-700"
     >
       <span className="relative shrink-0">
-        <Avatar name={name} src={image} className="h-12 w-12 text-lg" />
+        <Avatar name={name} src={image} className="h-14 w-14 text-xl" />
         {online && (
-          <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-600">
+          <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-canvas bg-emerald-600">
             <span className="sr-only">{customerContent[lang].worker.online}</span>
           </span>
         )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-base font-medium leading-6">{name}</span>
-          <span className="shrink-0 text-lg font-semibold leading-6 tabular-nums">
+          <span className="truncate text-lg font-medium leading-7">{name}</span>
+          <span className="shrink-0 text-lg font-semibold leading-7 tabular-nums">
             {formatMoney(price, lang)}
             <span className="text-sm font-normal text-ink-soft">{unit}</span>
           </span>
         </span>
         <span className="flex items-baseline justify-between gap-3 leading-5">
-          <span className="truncate text-sm text-ink-soft">{work}</span>
+          <span className="truncate text-base leading-6 text-ink-soft">{work}</span>
           {averageRating !== undefined && totalReviews !== undefined && (
             <span className="shrink-0">
               <RatingMark averageRating={averageRating} totalReviews={totalReviews} />

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
-import { notificationContent, notificationHref } from "@/data/notificationContent";
+import { notificationContent, notificationHref, notificationText } from "@/data/notificationContent";
 import { formatMoment } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
@@ -32,20 +32,20 @@ export function NotificationList({ worker = false, limit }: { worker?: boolean; 
     );
   }
   return (
-    <ul className="divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
+    <ul className="divide-y divide-ink/10 border-y border-ink/10">
       {items.slice(0, limit).map((item) => (
         <li key={item.id}>
           <Link
             href={notificationHref(item, worker)}
-            className="flex items-start gap-3 px-5 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
+            className={`flex items-start gap-3 px-3 py-4 transition-colors hover:bg-ink/3 ${item.read ? "" : "bg-emerald-100/50"} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700`}
           >
             <span className="min-w-0 flex-1">
               <span className={`block text-base leading-6 break-words ${item.read ? "" : "font-medium"}`}>
-                {copy.text[item.type](item.subject)}
+                {notificationText(item, lang)}
               </span>
               <span className="block text-sm leading-5 text-ink-soft">{formatMoment(item.createdAt, lang)}</span>
             </span>
-            {!item.read && <span className="shrink-0 text-sm leading-6 text-red-700">{copy.unread}</span>}
+            {!item.read && <span className="shrink-0 text-sm font-medium leading-6 text-emerald-800">{copy.unread}</span>}
           </Link>
         </li>
       ))}

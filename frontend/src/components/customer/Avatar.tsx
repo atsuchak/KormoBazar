@@ -5,7 +5,7 @@ export function Avatar({ name, src, className = "h-10 w-10" }: { name: string; s
     // eslint-disable-next-line @next/next/no-img-element -- profile photos are data URLs
     <img src={src} alt="" className={`${shape} object-cover`} />
   ) : (
-    <span aria-hidden="true" className={`${shape} flex items-center justify-center bg-ink/8 font-medium text-ink-soft`}>
+    <span aria-hidden="true" className={`${shape} flex items-center justify-center bg-face font-medium text-on-face`}>
       {[...name.trim()][0]?.toUpperCase()}
     </span>
   );

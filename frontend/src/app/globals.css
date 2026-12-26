@@ -1,21 +1,31 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #0f172a;
-  --primary: #16a34a;
-  --primary-soft: #f0fdf4;
   --font-bangla-stack: var(--font-bangla), "Kalpurush", "SolaimanLipi", sans-serif;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --font-bangla: var(--font-bangla);
+  --font-english: var(--font-english);
+}
+
+/* Colors that a screen can change for everything inside it. The values here are the ones of the admin screens. */
+@theme {
   --color-canvas: #eef7f0;
   --color-ink: #15261c;
   --color-ink-soft: #4b5e52;
-  --font-bangla: var(--font-bangla);
-  --font-english: var(--font-english);
+  --color-action: #007a55;
+  --color-action-press: #006045;
+  --color-on-action: #ffffff;
+  --color-face: color-mix(in srgb, #15261c 8%, transparent);
+  --color-on-face: #4b5e52;
+  --color-clay: #b85a32;
+  --color-clay-deep: #9e4b28;
+  --color-clay-tint: #fbf1eb;
+  --color-lagoon: #0a7a81;
+  --color-lagoon-deep: #086a70;
+  --color-lagoon-mist: #e0f6f6;
+  --color-lagoon-tint: #e0f3f3;
 }
 
 html {
@@ -23,8 +33,6 @@ html {
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
   font-family: var(--font-bangla-stack);
 }
 
@@ -36,211 +44,82 @@ body {
   font-family: var(--font-english), sans-serif;
 }
 
-/* Market stall on the home and account screens. Four 3.5s scenes share one 14s cycle, --d is when a scene starts. */
-.stall-scene,
-.stall-scene * {
-  animation-duration: 14s;
-  animation-delay: var(--d);
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+/*
+ * The look of docs/ui-redesign-plan.md. It goes on the outermost element of a screen.
+ * Parts shared with the admin screens use emerald, amber and red, so those names get the new colors here.
+ */
+.fresh-look {
+  --font-bangla-stack: var(--font-anek-bangla), var(--font-bangla), sans-serif;
+  --font-english: var(--font-anek-latin), var(--font-anek-bangla);
+  --color-canvas: #f5f9f9;
+  --color-ink: #0f2a2d;
+  --color-ink-soft: #4a5f62;
+  --color-face: #f8e6dc;
+  --color-on-face: #8a3f20;
+  --color-action: var(--color-clay);
+  --color-action-press: var(--color-clay-deep);
+  --color-on-action: #ffffff;
+  --color-emerald-50: #eff9f9;
+  --color-emerald-100: #e0f3f3;
+  --color-emerald-600: #17683e;
+  --color-emerald-700: #0a7a81;
+  --color-emerald-800: #086a70;
+  --color-emerald-900: #075a60;
+  --color-amber-100: #fdf1da;
+  --color-amber-600: #8f5a00;
+  --color-amber-800: #8f5a00;
+  --color-red-50: #fbe8eb;
+  --color-red-100: #fbe8eb;
+  --color-red-600: #b4233c;
+  --color-red-700: #b4233c;
+  --color-red-800: #8f1a2f;
 }
 
-.stall-scene {
-  animation-name: stallScene;
+/* Turns the text and status colors around for everything on a lagoon surface. Not for parts that open a dialog. */
+.on-lagoon {
+  --color-ink: #ffffff;
+  --color-ink-soft: var(--color-lagoon-mist);
+  --color-emerald-600: #b6f7cf;
+  --color-emerald-700: #ffffff;
+  --color-emerald-800: #ffffff;
+  --color-amber-600: #ffe3a3;
+  --color-action: #ffffff;
+  --color-action-press: var(--color-lagoon-mist);
+  --color-on-action: #086a70;
+  --logo-stem: #ffffff;
+  background-color: var(--color-lagoon);
+  color: var(--color-ink);
 }
 
-.stall-scene .stall-brick {
-  animation-name: stallBrick;
-  animation-delay: calc(var(--d) + var(--i) * 0.17s);
+/* The source of a map behind a small "i", see PointMap. */
+.map-credit {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  margin: 0 !important;
+}
+.map-credit summary {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  font: 600 13px/1 var(--font-english), sans-serif;
+  color: var(--color-ink-soft);
+  background: radial-gradient(circle, #ffffff 10px, transparent 10.5px);
+}
+.map-credit summary::-webkit-details-marker {
+  display: none;
 }
 
-.stall-scene .stall-trowel {
-  animation-name: stallTrowel;
-  animation-duration: 0.9s;
-  animation-direction: alternate;
-  animation-timing-function: ease-in-out;
+/* A map without color while the worker is offline. */
+.map-off .leaflet-tile-pane {
+  filter: grayscale(1) contrast(0.8) brightness(1.08);
 }
 
-.stall-scene .stall-light {
-  animation-name: stallLight;
-  animation-timing-function: linear;
-}
-
-.stall-scene .stall-water {
-  transform-box: fill-box;
-  transform-origin: bottom;
-  animation-name: stallWater;
-  animation-timing-function: linear;
-}
-
-.stall-scene .stall-drop {
-  animation-name: stallDrop;
-  animation-duration: 0.7s;
-  animation-timing-function: ease-in;
-}
-
-.stall-scene .stall-roller {
-  animation-name: stallRoller;
-  animation-timing-function: linear;
-}
-
-.stall-scene .stall-paint {
-  transform-box: fill-box;
-  animation-name: stallPaint;
-  animation-delay: calc(var(--d) + var(--i) * 0.98s);
-  animation-timing-function: linear;
-}
-
-.stall-sway {
-  transform-box: fill-box;
-  transform-origin: top;
-  animation: stallSway 2.4s ease-in-out infinite alternate;
-}
-
-.stall-paused * {
-  animation-play-state: paused !important;
-}
-
-@keyframes stallScene {
-  0% {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  2%,
-  23.5% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  25%,
-  100% {
-    opacity: 0;
-    transform: translateY(0);
-  }
-}
-
-@keyframes stallBrick {
-  0% {
-    opacity: 0;
-    transform: translateY(-44px);
-  }
-  3%,
-  25% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  26%,
-  100% {
-    opacity: 0;
-    transform: translateY(0);
-  }
-}
-
-@keyframes stallTrowel {
-  from {
-    transform: rotate(-9deg);
-  }
-  to {
-    transform: rotate(9deg);
-  }
-}
-
-@keyframes stallLight {
-  0%,
-  6% {
-    opacity: 0;
-  }
-  6.5% {
-    opacity: 1;
-  }
-  7.5% {
-    opacity: 0.2;
-  }
-  8.5%,
-  25% {
-    opacity: 1;
-  }
-  26%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes stallWater {
-  0%,
-  3% {
-    transform: scaleY(0.1);
-  }
-  22%,
-  100% {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes stallDrop {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(44px);
-  }
-}
-
-@keyframes stallRoller {
-  0%,
-  2% {
-    transform: translate(0, 0);
-  }
-  8% {
-    transform: translate(0, 92px);
-  }
-  9% {
-    transform: translate(48px, 92px);
-  }
-  15% {
-    transform: translate(48px, 0);
-  }
-  16% {
-    transform: translate(96px, 0);
-  }
-  22%,
-  100% {
-    transform: translate(96px, 92px);
-  }
-}
-
-@keyframes stallPaint {
-  0%,
-  2% {
-    transform: scaleY(0);
-  }
-  8%,
-  25% {
-    transform: scaleY(1);
-  }
-  26%,
-  100% {
-    transform: scaleY(0);
-  }
-}
-
-@keyframes stallSway {
-  from {
-    transform: skewX(-2deg);
-  }
-  to {
-    transform: skewX(2deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .stall-scene,
-  .stall-scene *,
-  .stall-sway {
-    animation: none !important;
-  }
-
-  .stall-scene:not(:first-of-type) {
-    opacity: 0;
-  }
+/* Carries the background of a block to both edges of the window, without making the page wider. */
+.full-bleed {
+  box-shadow: 0 0 0 100vmax var(--color-lagoon);
+  clip-path: inset(0 -100vmax);
 }

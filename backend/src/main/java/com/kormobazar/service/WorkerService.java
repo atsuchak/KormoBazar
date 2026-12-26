@@ -1,6 +1,6 @@
 package com.kormobazar.service;
 
-import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.GigRequest;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.dto.PresenceRequest;
@@ -43,7 +43,7 @@ public class WorkerService {
     private final WorkRequestRepository workRequestRepository;
     private final ProfileService profileService;
     private final NotificationService notifications;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
 
     public WorkerService(
             UserRepository userRepository,
@@ -51,7 +51,7 @@ public class WorkerService {
             WorkRequestRepository workRequestRepository,
             ProfileService profileService,
             NotificationService notifications,
-            MatchingProperties matching
+            MatchingSettings matching
     ) {
         this.userRepository = userRepository;
         this.workerRepository = workerRepository;
@@ -69,6 +69,7 @@ public class WorkerService {
         return new Home(
                 workerRepository.isOnline(workerId),
                 isReady(worker),
+                worker.getSuspensionReason(),
                 workerRepository.findIncomingRequest(workerId).orElse(null),
                 workerRepository.findCurrentWork(workerId).orElse(null)
         );
@@ -82,6 +83,7 @@ public class WorkerService {
             workRequestRepository.closePendingFor(workerId);
             return getHome(workerId);
         }
+        requireNotSuspended(workerId);
         if (!isReady(worker)) {
             throw new ApiException(HttpStatus.CONFLICT, "Add your phone number and kind of work first");
         }
@@ -134,7 +136,7 @@ public class WorkerService {
                 ? new GeoPoint(latitude, longitude)
                 : workerRepository.findLocation(workerId)
                         .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Location is needed to show the map"));
-        List<MapJob> jobs = workerRepository.findJobsNear(workerId, center, matching.radiusMaxKm(), MAP_LIMIT);
+        List<MapJob> jobs = workerRepository.findJobsNear(workerId, center, matching.get().radiusMaxKm(), MAP_LIMIT);
         return new JobMap(center, jobs, findHotZones(jobs));
     }
 
@@ -147,18 +149,18 @@ public class WorkerService {
             List<MapJob> busiest = List.of();
             for (MapJob candidate : left) {
                 List<MapJob> near = left.stream()
-                        .filter(other -> metersBetween(candidate, other) <= matching.hotZoneRadiusMeters())
+                        .filter(other -> metersBetween(candidate, other) <= matching.get().hotZoneRadiusMeters())
                         .toList();
                 if (near.size() > busiest.size()) {
                     center = candidate;
                     busiest = near;
                 }
             }
-            if (center == null || busiest.size() < matching.hotZoneMinJobs()) {
+            if (center == null || busiest.size() < matching.get().hotZoneMinJobs()) {
                 return zones;
             }
             zones.add(new HotZone(
-                    center.latitude(), center.longitude(), matching.hotZoneRadiusMeters(), busiest.size()));
+                    center.latitude(), center.longitude(), matching.get().hotZoneRadiusMeters(), busiest.size()));
             left.removeAll(busiest);
         }
     }
@@ -184,7 +186,7 @@ public class WorkerService {
 
     @Transactional
     public Gig createGig(Long workerId, GigRequest request) {
-        if (!isReady(requireWorker(workerId))) {
+        if (!isReady(requireNotSuspended(workerId))) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number and kind of work first");
         }
         Long gigId = workerRepository.createGig(workerId, request)
@@ -194,7 +196,7 @@ public class WorkerService {
 
     @Transactional
     public Gig updateGig(Long workerId, Long gigId, GigRequest request) {
-        requireWorker(workerId);
+        requireNotSuspended(workerId);
         findGig(workerId, gigId);
         if (!workerRepository.updateGig(workerId, gigId, request)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown kind of work");
@@ -219,7 +221,7 @@ public class WorkerService {
 
     @Transactional
     public void apply(Long workerId, Long jobId) {
-        User worker = requireWorker(workerId);
+        User worker = requireNotSuspended(workerId);
         if (!isReady(worker)) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number and kind of work first");
         }
@@ -248,6 +250,10 @@ public class WorkerService {
 
     private boolean isReady(User worker) {
         return worker.getPhone() != null && workerRepository.hasSkills(worker.getId());
+    }
+
+    private User requireNotSuspended(Long userId) {
+        return WorkRequestService.requireNotSuspended(userRepository, userId, UserRole.WORKER);
     }
 
     private User requireWorker(Long userId) {

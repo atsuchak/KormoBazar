@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -106,14 +107,28 @@ public class ResendEmailService {
                 "/forgot-password?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8));
     }
 
+    /** English, like the admin panel. In the background for the same reason. */
+    @Async
+    public void sendAdminCode(String recipientEmail, String code, long validMinutes) {
+        requireConfigured();
+        String text = "Your code for the KormoBazar admin panel is %s. It works once, for %d minutes. "
+                .formatted(code, validMinutes) + "If you did not ask for it, ignore this email.";
+        send(recipientEmail, code + " is your KormoBazar admin code", "<p>" + text + "</p>", text);
+    }
+
     /** After the advance of a booking for a later day is paid. */
     public void sendAdvanceBooked(Receipt receipt, boolean toCustomer) {
         Map<String, String> rows = new LinkedHashMap<>();
         rows.put("কাজ", receipt.category());
         rows.put(toCustomer ? "কর্মী" : "কাস্টমার", toCustomer ? receipt.workerName() : receipt.customerName());
-        rows.put("সময়", time(receipt.startAt()) + " থেকে " + time(receipt.endAt()));
+        boolean several = receipt.days().size() > 1;
+        if (several) {
+            rows.put("কাজ শুরু", receipt.days().stream().map(ResendEmailService::time).collect(Collectors.joining(", ")));
+        } else {
+            rows.put("সময়", time(receipt.startAt()) + " থেকে " + time(receipt.endAt()));
+        }
         rows.put("এলাকা", receipt.area());
-        rows.put("কাজের দাম", money(receipt.price()));
+        rows.put(several ? "প্রতিদিনের দাম" : "কাজের দাম", money(receipt.price()));
         rows.put("অগ্রিম দেওয়া হয়েছে", money(receipt.advancePaid()));
         sendPage(
                 toCustomer ? receipt.customerEmail() : receipt.workerEmail(), "অগ্রিম বুকিং পাকা হয়েছে",

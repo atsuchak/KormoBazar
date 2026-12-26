@@ -1,15 +1,21 @@
 -- Runs on every start, so each statement must be safe to repeat.
 
-INSERT INTO categories (name, name_bn, domain) VALUES
+-- The name of a machine is free text now, so the old categories of single machines are no longer offered.
+-- Only before the new ones are added, since an admin can switch them on again.
+UPDATE categories SET is_active = FALSE
+WHERE domain = 'MACHINERY' AND is_active AND name IN ('Tractor', 'Crane', 'Water Pump')
+  AND NOT EXISTS (SELECT 1 FROM categories n WHERE n.domain = 'MACHINERY' AND n.name_bn IS NOT NULL);
+-- Only while there are none, so that a category which an admin has renamed does not come back.
+INSERT INTO categories (name, name_bn, domain)
+SELECT * FROM (VALUES
     ('Vehicles and heavy machines', 'গাড়ি ও ভারী যন্ত্র', 'MACHINERY'),
     ('Farming', 'কৃষি যন্ত্র', 'MACHINERY'),
     ('Construction', 'নির্মাণ যন্ত্র', 'MACHINERY'),
     ('Tools', 'হাতিয়ার ও টুলস', 'MACHINERY'),
     ('Power and others', 'বিদ্যুৎ ও অন্যান্য', 'MACHINERY')
+) seed (name, name_bn, domain)
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE domain = 'MACHINERY' AND name_bn IS NOT NULL)
 ON CONFLICT (name, domain) DO UPDATE SET name_bn = COALESCE(categories.name_bn, EXCLUDED.name_bn);
--- The name of a machine is free text now, so the old categories of single machines are no longer offered.
-UPDATE categories SET is_active = FALSE
-WHERE domain = 'MACHINERY' AND is_active AND name IN ('Tractor', 'Crane', 'Water Pump');
 
 -- A machine is rented by the day (daily_rate) or by the hour (hourly_rate), the other one is null.
 -- operator_fee is per day or hour as well, null means that no operator comes with the machine.

@@ -1,6 +1,7 @@
 package com.kormobazar.controller;
 
 import com.kormobazar.config.CurrentUserId;
+import com.kormobazar.dto.BookDaysRequest;
 import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.WorkRequestResponse;
@@ -41,6 +42,13 @@ public class WorkRequestController {
     @ResponseStatus(HttpStatus.CREATED)
     public WorkRequestResponse create(@CurrentUserId Long userId, @Valid @RequestBody CreateWorkRequest request) {
         return workRequestService.create(userId, request);
+    }
+
+    /** Several days of one worker with one advance. Returns the booking to pay. */
+    @PostMapping("/days")
+    @ResponseStatus(HttpStatus.CREATED)
+    public WorkRequestResponse createDays(@CurrentUserId Long userId, @Valid @RequestBody BookDaysRequest request) {
+        return workRequestService.createDays(userId, request);
     }
 
     @PostMapping("/{id}/confirm")

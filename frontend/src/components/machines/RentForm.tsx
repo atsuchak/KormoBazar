@@ -7,6 +7,7 @@ import { Field, FormError } from "@/components/auth/Field";
 import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { Calendar } from "@/components/customer/Calendar";
 import { useCustomer } from "@/components/customer/CustomerProvider";
+import { Dropdown } from "@/components/shared/Dropdown";
 import { CARD } from "@/components/machines/MachineParts";
 import { machineContent } from "@/data/machineContent";
 import { ApiError, fetchMachineBusyTimes, rentMachine, type Machine } from "@/lib/api";
@@ -111,13 +112,13 @@ export function RentForm({ machine, onChanged }: { machine: Machine; onChanged: 
 
   return (
     <form onSubmit={send} noValidate className="flex flex-col gap-6">
-      <h2 className="text-xl font-semibold leading-8">{copy.title}</h2>
+      <h2 className="text-[22px] font-semibold leading-8">{copy.title}</h2>
       <div role="group" aria-label={daily ? copy.startDay : copy.day}>
         <p className="mb-2 text-base font-medium">{daily ? copy.startDay : copy.day}</p>
         <Calendar
           id="rent-day"
-          value={day}
-          onChange={setChosenDay}
+          value={[day]}
+          onChange={([picked]) => setChosenDay(picked)}
           min={today}
           max={last}
           busy={taken}
@@ -127,30 +128,36 @@ export function RentForm({ machine, onChanged }: { machine: Machine; onChanged: 
       <div className="flex gap-4">
         {!daily && starts.length > 0 && (
           <div className="min-w-0 flex-1">
-            <label htmlFor="rent-start" className="mb-2 block text-base font-medium">
+            <label id="rent-start-label" htmlFor="rent-start" className="mb-2 block text-base font-medium">
               {copy.start}
             </label>
-            <select id="rent-start" value={start} onChange={(e) => setChosenStart(e.target.value)} className={`${INPUT} h-13`}>
-              {starts.map((iso) => (
-                <option key={iso} value={iso} disabled={isTaken(iso)}>
-                  {formatTime(new Date(iso), lang)}
-                  {isTaken(iso) && ` (${copy.busy.day})`}
-                </option>
-              ))}
-            </select>
+            <Dropdown
+              id="rent-start"
+              labelledBy="rent-start-label rent-start"
+              value={start}
+              onChange={setChosenStart}
+              options={starts.map((iso) => ({
+                value: iso,
+                label: formatTime(new Date(iso), lang) + (isTaken(iso) ? ` (${copy.busy.day})` : ""),
+                disabled: isTaken(iso),
+              }))}
+            />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <label htmlFor="rent-units" className="mb-2 block text-base font-medium">
+          <label id="rent-units-label" htmlFor="rent-units" className="mb-2 block text-base font-medium">
             {copy.length[machine.rentUnit]}
           </label>
-          <select id="rent-units" value={units} onChange={(e) => setUnits(Number(e.target.value))} className={`${INPUT} h-13`}>
-            {Array.from({ length: MAX_UNITS[machine.rentUnit] }, (_, i) => (
-              <option key={i} value={i + 1}>
-                {count[machine.rentUnit](formatNumber(i + 1, lang))}
-              </option>
-            ))}
-          </select>
+          <Dropdown
+            id="rent-units"
+            labelledBy="rent-units-label rent-units"
+            value={String(units)}
+            onChange={(value) => setUnits(Number(value))}
+            options={Array.from({ length: MAX_UNITS[machine.rentUnit] }, (_, i) => ({
+              value: String(i + 1),
+              label: count[machine.rentUnit](formatNumber(i + 1, lang)),
+            }))}
+          />
         </div>
       </div>
       {(clash || from === null) && (
@@ -216,20 +223,20 @@ export function RentForm({ machine, onChanged }: { machine: Machine; onChanged: 
         />
       </div>
 
-      <dl className={`${CARD} p-4 text-base leading-7 tabular-nums`}>
-        {costs.map(([label, rate]) => (
-          <div key={label} className="flex justify-between gap-4 text-ink-soft">
-            <dt>
-              {label}, {formatMoney(rate, lang)} × {count[machine.rentUnit](formatNumber(units, lang))}
-            </dt>
-            <dd>{formatMoney(rate * units, lang)}</dd>
-          </div>
-        ))}
-        <div className="mt-2 flex justify-between gap-4 border-t border-ink/8 pt-2 text-lg font-semibold">
-          <dt>{copy.total}</dt>
-          <dd>{formatMoney(priceWrong ? full : price, lang)}</dd>
-        </div>
-      </dl>
+      <div className={`${CARD} p-5 tabular-nums`}>
+        <p className="text-base leading-6 text-ink-soft">{copy.total}</p>
+        <p className="text-[36px] font-semibold leading-[1.25]">{formatMoney(priceWrong ? full : price, lang)}</p>
+        <dl className="mt-3 border-t border-ink/10 pt-3 text-base leading-7">
+          {costs.map(([label, rate]) => (
+            <div key={label} className="flex justify-between gap-4 text-ink-soft">
+              <dt>
+                {label}, {formatMoney(rate, lang)} × {count[machine.rentUnit](formatNumber(units, lang))}
+              </dt>
+              <dd>{formatMoney(rate * units, lang)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       {home && !home.profile.phone && (
         <p className="text-base leading-6 text-ink-soft">
           {copy.noPhone}{" "}

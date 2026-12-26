@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 
 /**
@@ -33,5 +34,11 @@ public record CreateWorkRequest(
     @AssertTrue(message = "The work must end after it starts")
     public boolean isTimeRangeValid() {
         return startAt == null || endAt == null || endAt.isAfter(startAt);
+    }
+
+    /** The same work for as long, starting then. */
+    public CreateWorkRequest startingAt(OffsetDateTime start) {
+        return new CreateWorkRequest(workerId, gigId, categoryId, note, offerAmount, area, address, latitude, longitude,
+                start, start.plus(Duration.between(startAt, endAt)));
     }
 }

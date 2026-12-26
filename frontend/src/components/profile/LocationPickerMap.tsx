@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as LeafletNS from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Language } from "@/data/landingContent";
@@ -87,9 +87,6 @@ export function LocationPickerMap({
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [locatingGps, setLocatingGps] = useState(false);
   const [mapNotice, setMapNotice] = useState<string | null>(null);
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
-    initialLocation
-  );
 
   const langRef = useRef(lang);
 
@@ -100,6 +97,15 @@ export function LocationPickerMap({
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
+
+  /** Tells the new place at once, so nobody can send the old one. The address follows, unless the pin has moved again. */
+  const pick = useCallback((latitude: number, longitude: number) => {
+    onSelectRef.current({ latitude, longitude });
+    void reverseGeocode(latitude, longitude, langRef.current).then((address) => {
+      const pin = markerRef.current?.getLatLng();
+      if (address && pin?.lat === latitude && pin.lng === longitude) onSelectRef.current({ latitude, longitude, address });
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -137,22 +143,15 @@ export function LocationPickerMap({
             icon: createPinIcon(L),
             draggable: true,
           }).addTo(map);
-          marker.on("dragend", async () => {
-            const pos = marker.getLatLng();
-            setCoords({ latitude: pos.lat, longitude: pos.lng });
+          marker.on("dragend", () => {
             setMapNotice(null);
-            const addr = await reverseGeocode(pos.lat, pos.lng, langRef.current);
-            onSelectRef.current({ latitude: pos.lat, longitude: pos.lng, address: addr });
+            const { lat, lng } = marker.getLatLng();
+            pick(lat, lng);
           });
           markerRef.current = marker;
         }
 
-        setCoords({ latitude: lat, longitude: lng });
-        if (shouldReverse) {
-          void reverseGeocode(lat, lng, langRef.current).then((addr) => {
-            onSelectRef.current({ latitude: lat, longitude: lng, address: addr });
-          });
-        }
+        if (shouldReverse) pick(lat, lng);
       };
 
       if (initialLocation) {
@@ -188,7 +187,6 @@ export function LocationPickerMap({
     if (!initialLocation || !mapRef.current || !leafletRef.current) return;
     const { latitude, longitude } = initialLocation;
     mapRef.current.setView([latitude, longitude], VERIFIED_ZOOM);
-    setCoords({ latitude, longitude });
 
     if (markerRef.current) {
       markerRef.current.setLatLng([latitude, longitude]);
@@ -198,15 +196,14 @@ export function LocationPickerMap({
         icon: createPinIcon(L),
         draggable: true,
       }).addTo(mapRef.current);
-      marker.on("dragend", async () => {
-        const pos = marker.getLatLng();
-        setCoords({ latitude: pos.lat, longitude: pos.lng });
-        const addr = await reverseGeocode(pos.lat, pos.lng, langRef.current);
-        onSelectRef.current({ latitude: pos.lat, longitude: pos.lng, address: addr });
+      marker.on("dragend", () => {
+        setMapNotice(null);
+        const { lat, lng } = marker.getLatLng();
+        pick(lat, lng);
       });
       markerRef.current = marker;
     }
-  }, [initialLocation]);
+  }, [initialLocation, pick]);
 
   useEffect(() => {
     if (!tileLayerRef.current) return;
@@ -219,7 +216,6 @@ export function LocationPickerMap({
     if (!map || !L) return;
 
     map.flyTo([lat, lng], VERIFIED_ZOOM, { duration: 0.7 });
-    setCoords({ latitude: lat, longitude: lng });
 
     if (markerRef.current) {
       markerRef.current.setLatLng([lat, lng]);
@@ -228,11 +224,10 @@ export function LocationPickerMap({
         icon: createPinIcon(L),
         draggable: true,
       }).addTo(map);
-      marker.on("dragend", async () => {
-        const pos = marker.getLatLng();
-        setCoords({ latitude: pos.lat, longitude: pos.lng });
-        const addr = await reverseGeocode(pos.lat, pos.lng, langRef.current);
-        onSelectRef.current({ latitude: pos.lat, longitude: pos.lng, address: addr });
+      marker.on("dragend", () => {
+        setMapNotice(null);
+        const { lat, lng } = marker.getLatLng();
+        pick(lat, lng);
       });
       markerRef.current = marker;
     }
@@ -326,19 +321,19 @@ export function LocationPickerMap({
                 ? "এলাকা বা ঠিকানা খুঁজুন (যেমন: মিরপুর ১০, ঢাকা)"
                 : "Search area or address (e.g. Mirpur 10, Dhaka)"
             }
-            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-16 text-[13px] text-slate-800 outline-none focus:border-slate-400"
+            className="h-13 w-full rounded-xl border border-ink/20 bg-white pl-4 pr-24 text-base text-ink outline-none transition-colors placeholder:text-ink-soft focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700"
           />
           <button
             type="button"
             onClick={() => void handleSearch()}
             disabled={searching}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            className="absolute inset-y-1 right-1 rounded-lg px-4 text-base font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
           >
             {searching ? "..." : lang === "bn" ? "খুঁজুন" : "Search"}
           </button>
 
           {searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-[500] mt-1.5 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+            <div className="absolute left-0 right-0 top-full z-[500] mt-1.5 max-h-52 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-1.5 shadow-xl shadow-ink/15">
               {searchResults.map((item) => (
                 <button
                   key={item.place_id}
@@ -350,7 +345,7 @@ export function LocationPickerMap({
                     setSearchText(item.display_name);
                     moveToPoint(lat, lng, item.display_name);
                   }}
-                  className="block w-full border-b border-slate-100 px-3.5 py-2.5 text-left text-xs text-slate-700 last:border-b-0 hover:bg-emerald-50/70"
+                  className="block min-h-12 w-full rounded-[10px] px-3 py-2 text-left text-base leading-6 text-ink hover:bg-ink/5 focus-visible:bg-ink/5 focus-visible:outline-none"
                 >
                   {item.display_name}
                 </button>
@@ -363,9 +358,9 @@ export function LocationPickerMap({
           type="button"
           onClick={handleUseCurrentGps}
           disabled={locatingGps}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+          className="inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-xl border border-ink/20 bg-white px-4 text-base font-medium text-ink transition-colors hover:border-ink/40 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <svg className="h-5 w-5 text-emerald-800" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -386,21 +381,19 @@ export function LocationPickerMap({
       </div>
 
       {mapNotice && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <p className="rounded-xl bg-amber-100 px-4 py-3 text-base leading-6 text-amber-950">
           {mapNotice}
         </p>
       )}
 
       {/* Map Container */}
-      <div className="relative overflow-hidden rounded-xl border border-slate-200/90 bg-slate-100">
-        <div className="absolute left-3 top-3 z-[400] inline-flex rounded-lg border border-slate-200 bg-white/95 p-0.5 shadow-sm backdrop-blur-xs">
+      <div className="relative overflow-hidden isolate rounded-2xl border border-ink/10 bg-ink/5">
+        <div className="absolute left-3 top-3 z-[400] inline-flex rounded-xl bg-white p-1 shadow-md">
           <button
             type="button"
             onClick={() => setLayerMode("street")}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-              layerMode === "street"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600 hover:text-slate-900"
+            className={`h-10 rounded-[10px] px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${
+              layerMode === "street" ? "bg-emerald-700 text-white" : "text-ink-soft hover:text-ink"
             }`}
           >
             {lang === "bn" ? "ম্যাপ" : "Map"}
@@ -408,10 +401,8 @@ export function LocationPickerMap({
           <button
             type="button"
             onClick={() => setLayerMode("satellite")}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-              layerMode === "satellite"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600 hover:text-slate-900"
+            className={`h-10 rounded-[10px] px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${
+              layerMode === "satellite" ? "bg-emerald-700 text-white" : "text-ink-soft hover:text-ink"
             }`}
           >
             {lang === "bn" ? "স্যাটেলাইট" : "Satellite"}
@@ -421,17 +412,12 @@ export function LocationPickerMap({
         <div ref={containerRef} className="z-0 h-[340px] w-full sm:h-[380px] lg:h-[clamp(360px,42vh,520px)]" />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-5 text-ink-soft">
         <span>
           {lang === "bn"
             ? "ম্যাপে ক্লিক করুন অথবা পিন টেনে লোকেশন ঠিক করুন।"
             : "Click on the map or drag the pin to set your location."}
         </span>
-        {coords && (
-          <span className="font-mono text-[11px] text-slate-400">
-            {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)}
-          </span>
-        )}
       </div>
     </div>
   );

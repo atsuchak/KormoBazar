@@ -40,14 +40,14 @@ public class MarketplaceRepository {
                            wp.expected_daily_wage, wp.experience_years, wp.updated_at,
                            wp.is_online AND wp.last_seen_at > NOW() - make_interval(secs => ?) AS online,
                            STRING_AGG(CONCAT_WS(' ', c.name, c.name_bn), ' ') AS skill_text,
-                           (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id) AS average_rating,
-                           (SELECT COUNT(*) FROM reviews r WHERE r.reviewee_id = u.id) AS total_reviews,
+                           (SELECT ROUND(AVG(r.rating), 1) FROM reviews r WHERE r.reviewee_id = u.id AND r.hidden_at IS NULL) AS average_rating,
+                           (SELECT COUNT(*) FROM reviews r WHERE r.reviewee_id = u.id AND r.hidden_at IS NULL) AS total_reviews,
                            %s
                     FROM worker_profiles wp
                     JOIN users u ON u.id = wp.user_id
                     JOIN worker_skills ws ON ws.worker_id = wp.user_id
-                    JOIN categories c ON c.id = ws.category_id
-                    WHERE u.is_active AND u.role = 'WORKER'
+                    JOIN categories c ON c.id = ws.category_id AND c.is_active
+                    WHERE u.is_active AND u.suspended_at IS NULL AND u.role = 'WORKER'
                     GROUP BY u.id, wp.user_id
                 ) t
                 WHERE ? = '' OR LOWER(CONCAT_WS(' ', t.full_name, t.skill_text,
@@ -98,8 +98,8 @@ public class MarketplaceRepository {
                 FROM worker_profiles wp
                 JOIN users u ON u.id = wp.user_id
                 JOIN worker_skills ws ON ws.worker_id = wp.user_id
-                JOIN categories c ON c.id = ws.category_id
-                WHERE u.id = ? AND u.is_active AND u.role = 'WORKER'
+                JOIN categories c ON c.id = ws.category_id AND c.is_active
+                WHERE u.id = ? AND u.is_active AND u.suspended_at IS NULL AND u.role = 'WORKER'
                 GROUP BY u.id, wp.user_id
                 """.formatted(CustomerDashboardRepository.SKILL_ARRAYS),
                 (rs, rowNum) -> {
@@ -160,7 +160,7 @@ public class MarketplaceRepository {
                 SELECT r.id, u.full_name AS reviewer_name, r.rating, r.comment, r.created_at
                 FROM reviews r
                 JOIN users u ON u.id = r.reviewer_id
-                WHERE r.reviewee_id = ?
+                WHERE r.reviewee_id = ? AND r.hidden_at IS NULL
                 ORDER BY r.created_at DESC
                 LIMIT 20
                 """,

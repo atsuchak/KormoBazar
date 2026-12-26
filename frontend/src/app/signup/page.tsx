@@ -90,11 +90,17 @@ export default function SignupPage() {
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
         <fieldset>
           <legend className="mb-2 text-base font-medium">{signUp.roleLegend}</legend>
-          <div className="divide-y divide-ink/10 overflow-hidden rounded-xl border border-ink/20 bg-white">
+          <div className="relative grid grid-cols-2 rounded-xl border border-ink/20 bg-white p-1">
+            <span
+              aria-hidden="true"
+              className={`absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-emerald-700 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                role === "WORKER" ? "translate-x-full" : ""
+              }`}
+            />
             {roles.map((option) => (
               <label
                 key={option.value}
-                className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors has-checked:bg-emerald-100/70 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-emerald-700"
+                className="relative flex h-11 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-base font-medium leading-5 transition-colors duration-200 has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-emerald-700"
               >
                 <input
                   type="radio"
@@ -102,15 +108,16 @@ export default function SignupPage() {
                   value={option.value}
                   checked={role === option.value}
                   onChange={() => setRole(option.value)}
-                  className="h-5 w-5 shrink-0 accent-emerald-700 outline-none"
+                  aria-describedby="signup-role-note"
+                  className="sr-only"
                 />
-                <span>
-                  <span className="block text-base font-medium">{option.title}</span>
-                  <span className="block text-sm text-ink-soft">{option.note}</span>
-                </span>
+                {option.title}
               </label>
             ))}
           </div>
+          <p id="signup-role-note" className="mt-2 text-sm text-ink-soft">
+            {roles.find(({ value }) => value === role)?.note}
+          </p>
         </fieldset>
         <Field
           id="signup-name"
@@ -148,7 +155,7 @@ export default function SignupPage() {
         </button>
       </form>
 
-      <p className="mt-8 border-t border-ink/10 pt-6 text-ink-soft">
+      <p className="mt-8 border-t border-ink/10 pt-6 text-center text-ink-soft">
         {signUp.hasAccount}{" "}
         <Link href="/login" className={TEXT_LINK}>
           {signUp.signInLink}

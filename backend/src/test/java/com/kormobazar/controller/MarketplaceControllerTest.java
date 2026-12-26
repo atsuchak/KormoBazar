@@ -37,7 +37,7 @@ class MarketplaceControllerTest {
                         1L,
                         "rahim.mia",
                         "Md. Tariqul Islam",
-                        List.of(new Category(4L, "Electrician", "ইলেকট্রিশিয়ান")),
+                        List.of(new Category(4L, "Electrician", "ইলেকট্রিশিয়ান", "Electrician")),
                         "Mirpur 10, Dhaka",
                         new BigDecimal("950.00"),
                         5,

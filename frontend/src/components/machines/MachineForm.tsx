@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Field, FormError } from "@/components/auth/Field";
-import { CHOICE, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { CHOICE, LEAVE, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { basePath, Screen, type RoleProps } from "@/components/machines/MachineParts";
+import { Dropdown } from "@/components/shared/Dropdown";
 import { LocationPickerMap } from "@/components/profile/LocationPickerMap";
+import { Dock } from "@/components/worker/Dock";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { machineContent } from "@/data/machineContent";
@@ -33,6 +35,11 @@ const MAX_PHOTOS = 5;
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const INPUT =
   "w-full rounded-xl border border-ink/20 bg-white px-4 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700";
+const HEADING = "text-[22px] font-semibold leading-8";
+/** One question of the form. */
+const PART = "flex min-w-0 flex-col gap-5 border-t border-ink/10 pt-8";
+/** Floats, since a legend would sit on the line above. */
+const PART_TITLE = `${HEADING} float-left -mb-1 w-full outline-none`;
 const isAmount = (value: string) => Number(value) >= 1 && Number(value) <= 999_999;
 
 interface FormData {
@@ -78,7 +85,7 @@ export function MachineFormScreen({ worker }: RoleProps) {
       ) : isNew && !data.profile.phone ? (
         <>
           <p className="mb-4 text-lg leading-7">{copy.noPhone}</p>
-          <Link href={`${base}/profile`} className={PRIMARY_BUTTON}>
+          <Link href={`${base}/profile`} className={`${PRIMARY_BUTTON} ${worker ? "" : "sm:w-fit! sm:px-8!"}`}>
             {copy.addPhone}
           </Link>
         </>
@@ -166,10 +173,18 @@ function MachineForm({ profile, categories, machine, worker }: FormData & RolePr
   };
 
   const choice = `${CHOICE} flex min-h-13 flex-1 items-center justify-center px-2 py-2 text-center text-base font-medium leading-6`;
+  const submit = (
+    <>
+      <FormError message={status === "failed" ? copy.errors.failed : null} />
+      <button type="submit" disabled={status === "saving"} className={`${PRIMARY_BUTTON} ${worker ? "rounded-[20px]!" : ""}`}>
+        {status === "saving" ? copy.saving : machine ? copy.save : copy.post}
+      </button>
+    </>
+  );
   return (
-    <form onSubmit={save} noValidate className="flex flex-col gap-6">
+    <form onSubmit={save} noValidate className={`flex flex-col gap-8 ${worker ? "max-md:pb-16" : "max-w-2xl"}`}>
       <fieldset aria-describedby="machine-photos-note">
-        <legend className="mb-2 text-base font-medium">{copy.photos}</legend>
+        <legend className={`mb-3 ${HEADING}`}>{copy.photos}</legend>
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
           {photos.map((photo, i) => (
             <div key={photo} className="relative">
@@ -215,116 +230,105 @@ function MachineForm({ profile, categories, machine, worker }: FormData & RolePr
         </p>
       </fieldset>
 
-      <div>
-        <label htmlFor="machine-category" className="mb-2 block text-base font-medium">
-          {copy.category}
-        </label>
-        <select
-          id="machine-category"
-          value={categoryId ?? ""}
-          aria-invalid={problem("category") ? true : undefined}
-          aria-describedby={problem("category") && "machine-category-error"}
-          onChange={(e) => setCategoryId(Number(e.target.value))}
-          className={`${INPUT} h-13`}
-        >
-          <option value="" disabled>
-            {copy.choose}
-          </option>
-          {options.map((category) => (
-            <option key={category.id} value={category.id}>
-              {categoryName(category, lang)}
-            </option>
-          ))}
-        </select>
-        {problem("category") && (
-          <p id="machine-category-error" className="mt-2 text-sm text-red-700">
-            {problem("category")}
-          </p>
-        )}
-      </div>
-      <Field id="machine-name" label={copy.name} hint={copy.nameHint} error={problem("name")} value={name} onChange={setName} maxLength={150} />
+      <div className="flex flex-col gap-5">
+        <div>
+          <label id="machine-category-label" htmlFor="machine-category" className="mb-2 block text-base font-medium">
+            {copy.category}
+          </label>
+          <Dropdown
+            id="machine-category"
+            labelledBy="machine-category-label machine-category"
+            describedBy={problem("category") && "machine-category-error"}
+            invalid={Boolean(problem("category"))}
+            value={categoryId === undefined ? undefined : String(categoryId)}
+            placeholder={copy.choose}
+            onChange={(value) => setCategoryId(Number(value))}
+            options={options.map((category) => ({ value: String(category.id), label: categoryName(category, lang) }))}
+          />
+          {problem("category") && (
+            <p id="machine-category-error" className="mt-2 text-sm text-red-700">
+              {problem("category")}
+            </p>
+          )}
+        </div>
+        <Field id="machine-name" label={copy.name} hint={copy.nameHint} error={problem("name")} value={name} onChange={setName} maxLength={150} />
 
-      <fieldset>
-        <legend className="mb-2 text-base font-medium">{copy.condition}</legend>
+        <fieldset>
+          <legend className="mb-2 text-base font-medium">{copy.condition}</legend>
+          <div className="flex gap-3">
+            {MACHINE_CONDITIONS.map((value) => (
+              <label key={value} className={choice}>
+                <input type="radio" name="condition" checked={condition === value} onChange={() => setCondition(value)} className="sr-only" />
+                {conditions[value]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div>
+          <label htmlFor="machine-description" className="mb-2 block text-base font-medium">
+            {copy.description}
+          </label>
+          <textarea
+            id="machine-description"
+            rows={3}
+            maxLength={1000}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className={`${INPUT} py-3 leading-6`}
+          />
+        </div>
+      </div>
+
+      <fieldset className={PART}>
+        <legend className={PART_TITLE}>{copy.unit}</legend>
         <div className="flex gap-3">
-          {MACHINE_CONDITIONS.map((value) => (
-            <label key={value} className={choice}>
-              <input type="radio" name="condition" checked={condition === value} onChange={() => setCondition(value)} className="sr-only" />
-              {conditions[value]}
+          {RENT_UNITS.map((unit) => (
+            <label key={unit} className={choice}>
+              <input type="radio" name="unit" checked={rentUnit === unit} onChange={() => setRentUnit(unit)} className="sr-only" />
+              {copy.units[unit]}
             </label>
           ))}
         </div>
+        <Field
+          id="machine-rate"
+          label={copy.rate[rentUnit]}
+          error={problem("rate")}
+          inputMode="decimal"
+          value={rate}
+          onChange={(value) => setRate(toAsciiDigits(value))}
+          maxLength={9}
+        />
+
+        <div className="rounded-xl border border-ink/20 bg-white p-4">
+          <label className="flex cursor-pointer items-center gap-3 text-base font-medium">
+            <input
+              type="checkbox"
+              checked={withOperator}
+              onChange={(e) => setWithOperator(e.target.checked)}
+              className="h-6 w-6 shrink-0 accent-emerald-700"
+            />
+            {copy.operator}
+          </label>
+          <p className="mt-1 pl-9 text-sm leading-5 text-ink-soft">{copy.operatorNote}</p>
+          {withOperator && (
+            <div className="mt-4">
+              <Field
+                id="machine-operatorFee"
+                label={copy.operatorFee[rentUnit]}
+                error={problem("operatorFee")}
+                inputMode="decimal"
+                value={operatorFee}
+                onChange={(value) => setOperatorFee(toAsciiDigits(value))}
+                maxLength={9}
+              />
+            </div>
+          )}
+        </div>
       </fieldset>
 
-      <div>
-        <label htmlFor="machine-unit" className="mb-2 block text-base font-medium">
-          {copy.unit}
-        </label>
-        <select
-          id="machine-unit"
-          value={rentUnit}
-          onChange={(e) => setRentUnit(e.target.value as Machine["rentUnit"])}
-          className={`${INPUT} h-13`}
-        >
-          {RENT_UNITS.map((unit) => (
-            <option key={unit} value={unit}>
-              {copy.units[unit]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <Field
-        id="machine-rate"
-        label={copy.rate[rentUnit]}
-        error={problem("rate")}
-        inputMode="decimal"
-        value={rate}
-        onChange={(value) => setRate(toAsciiDigits(value))}
-        maxLength={9}
-      />
-
-      <div className="rounded-xl border border-ink/20 bg-white p-4">
-        <label className="flex cursor-pointer items-center gap-3 text-base font-medium">
-          <input
-            type="checkbox"
-            checked={withOperator}
-            onChange={(e) => setWithOperator(e.target.checked)}
-            className="h-6 w-6 shrink-0 accent-emerald-700"
-          />
-          {copy.operator}
-        </label>
-        <p className="mt-1 pl-9 text-sm leading-5 text-ink-soft">{copy.operatorNote}</p>
-        {withOperator && (
-          <div className="mt-4">
-            <Field
-              id="machine-operatorFee"
-              label={copy.operatorFee[rentUnit]}
-              error={problem("operatorFee")}
-              inputMode="decimal"
-              value={operatorFee}
-              onChange={(value) => setOperatorFee(toAsciiDigits(value))}
-              maxLength={9}
-            />
-          </div>
-        )}
-      </div>
-
-      <div>
-        <label htmlFor="machine-description" className="mb-2 block text-base font-medium">
-          {copy.description}
-        </label>
-        <textarea
-          id="machine-description"
-          rows={3}
-          maxLength={1000}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className={`${INPUT} py-3 leading-6`}
-        />
-      </div>
-
-      <fieldset className="flex min-w-0 flex-col gap-3">
-        <legend id="machine-place" tabIndex={-1} className="mb-2 text-base font-medium outline-none">
+      <fieldset className={PART}>
+        <legend id="machine-place" tabIndex={-1} className={PART_TITLE}>
           {copy.place}
         </legend>
         {choosing ? (
@@ -354,10 +358,7 @@ function MachineForm({ profile, categories, machine, worker }: FormData & RolePr
         <p className="text-sm leading-5 text-ink-soft">{copy.placeNote}</p>
       </fieldset>
 
-      <FormError message={status === "failed" ? copy.errors.failed : null} />
-      <button type="submit" disabled={status === "saving"} className={PRIMARY_BUTTON}>
-        {status === "saving" ? copy.saving : machine ? copy.save : copy.post}
-      </button>
+      {worker ? <Dock className="flex flex-col gap-2">{submit}</Dock> : submit}
       {machine && <RemoveMachine id={machine.id} onRemoved={goBack} />}
     </form>
   );
@@ -391,7 +392,7 @@ function RemoveMachine({ id, onRemoved }: { id: number; onRemoved: () => void })
       <button
         type="button"
         onClick={() => setAsking(true)}
-        className="flex h-13 items-center justify-center gap-2 rounded-xl text-base font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-700"
+        className={`${LEAVE} gap-2`}
       >
         <Icon name="trash" className="h-5 w-5" />
         {copy.remove}
@@ -399,14 +400,14 @@ function RemoveMachine({ id, onRemoved }: { id: number; onRemoved: () => void })
     );
   }
   return (
-    <section aria-labelledby="remove-title" className="rounded-2xl border border-red-700/30 bg-white p-4">
+    <section aria-labelledby="remove-title" className="rounded-2xl border border-red-700/30 bg-white p-5">
       <h2 id="remove-title" className="text-lg font-semibold leading-7">
         {copy.removeAsk}
       </h2>
       <p className="mb-4 mt-1 text-base leading-6 text-ink-soft">{copy.removeNote}</p>
       <FormError message={error} />
       <div className="mt-3 flex gap-3">
-        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={`${SECONDARY_BUTTON} px-2!`}>
+        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={`${SECONDARY_BUTTON} px-2! max-md:scroll-mb-48`}>
           {copy.removeNo}
         </button>
         <button

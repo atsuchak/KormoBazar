@@ -12,12 +12,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class NotificationRepository {
 
-    private static final String COLUMNS = "id, type, title, link_id, is_read, created_at";
+    private static final String COLUMNS = "id, type, title, title_en, link_id, is_read, created_at";
 
     private static final RowMapper<Notification> NOTIFICATION = (rs, rowNum) -> new Notification(
             rs.getLong("id"),
             Type.valueOf(rs.getString("type")),
             rs.getString("title"),
+            rs.getString("title_en"),
             rs.getObject("link_id", Long.class),
             rs.getBoolean("is_read"),
             rs.getObject("created_at", OffsetDateTime.class)

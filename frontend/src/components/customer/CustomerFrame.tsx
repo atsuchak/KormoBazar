@@ -39,7 +39,7 @@ function Frame({ active, children }: { active?: CustomerNavKey; children: ReactN
   const { home } = useCustomer();
   const current = active ?? SCREENS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "home";
   return (
-    <CustomerShell active={current} profile={home?.profile}>
+    <CustomerShell active={current} profile={home?.profile} suspensionReason={home?.suspensionReason}>
       {children}
     </CustomerShell>
   );

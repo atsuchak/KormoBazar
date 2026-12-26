@@ -2,6 +2,8 @@ package com.kormobazar.repository;
 
 import com.kormobazar.config.RentalProperties;
 import com.kormobazar.dto.CancelRequest;
+import com.kormobazar.dto.MachineDtos.Damage;
+import com.kormobazar.dto.MachineDtos.Deposit;
 import com.kormobazar.dto.MachineDtos.Machine;
 import com.kormobazar.dto.MachineDtos.RentRequest;
 import com.kormobazar.dto.MachineDtos.RentUnit;
@@ -22,8 +24,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RentalRepository {
 
-    /** Both sides count on these. They block the time of the machine and open phone number, place and chat. */
-    static final String ACTIVE = "('CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED')";
+    /** Both sides count on these. They open phone number, place and chat. */
+    static final String ACTIVE = "('CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED')";
+    /** These block the time of the machine, also while the renter still has to pay the deposit. */
+    static final String BLOCKING =
+            "('AWAITING_PAYMENT', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED')";
     /** The machine is with a renter, maybe longer than booked. */
     private static final String OUT = "('IN_USE', 'RETURN_SUBMITTED')";
     private static final String TAKEN_UNTIL =
@@ -54,11 +59,20 @@ public class RentalRepository {
                    (SELECT COUNT(*) FROM machine_rental_reviews w WHERE w.reviewee_id = other.id) AS other_ratings,
                    EXISTS (SELECT 1 FROM machine_rental_reviews w
                            WHERE w.rental_id = r.id AND w.reviewer_id = v.id) AS rated,
-                   (SELECT p.id FROM machine_photos p WHERE p.machine_id = m.id ORDER BY p.position LIMIT 1) AS photo
+                   (SELECT p.id FROM machine_photos p WHERE p.machine_id = m.id ORDER BY p.position LIMIT 1) AS photo,
+                   c.status AS damage_status, c.owner_statement, c.renter_statement, c.claimed_amount, c.approved_amount,
+                   c.decision_reason,
+                   d.amount AS deposit_paid,
+                   (SELECT COALESCE(SUM(o.amount), 0) FROM payouts o
+                    WHERE o.payment_id = d.id AND o.user_id = m.owner_id) AS deposit_to_owner,
+                   (SELECT COALESCE(SUM(o.amount), 0) FROM payouts o
+                    WHERE o.payment_id = d.id AND o.user_id = r.customer_id) AS deposit_to_renter
             FROM machine_rentals r
             JOIN machines m ON m.id = r.machine_id
             JOIN users v ON v.id = ?
             JOIN users other ON other.id = CASE WHEN m.owner_id = v.id THEN r.customer_id ELSE m.owner_id END
+            LEFT JOIN rental_damage_claims c ON c.rental_id = r.id
+            LEFT JOIN advance_payments d ON d.rental_id = r.id AND d.status = 'PAID'
             WHERE ? IN (r.customer_id, m.owner_id)
             """.formatted(CAN_HAND_OVER, NO_SHOW);
 
@@ -78,7 +92,9 @@ public class RentalRepository {
         REJECT_HANDOVER("HANDOVER_SUBMITTED", "CONFIRMED", "? IN (r.customer_id, m.owner_id)", null),
         GIVE_BACK("IN_USE", "RETURN_SUBMITTED", "r.customer_id = ?", "return_submitted_at = NOW()"),
         CONFIRM_RETURN("RETURN_SUBMITTED", "COMPLETED", "m.owner_id = ?", null),
-        REJECT_RETURN("RETURN_SUBMITTED", "IN_USE", "m.owner_id = ?", "return_submitted_at = NULL");
+        REJECT_RETURN("RETURN_SUBMITTED", "IN_USE", "m.owner_id = ?", "return_submitted_at = NULL"),
+        /** Holds the deposit until an admin has decided. */
+        REPORT_DAMAGE("RETURN_SUBMITTED", "DISPUTED", "m.owner_id = ?", null);
 
         private final String from;
         private final String to;
@@ -100,7 +116,7 @@ public class RentalRepository {
     public List<Rental> findForUser(Long userId, int limit) {
         return jdbcTemplate.query(RENTAL_SQL + """
                 ORDER BY (r.status = 'REQUESTED' OR r.status IN %s) DESC, r.id DESC LIMIT ?
-                """.formatted(ACTIVE), this::rental, userId, userId, limit);
+                """.formatted(BLOCKING), this::rental, userId, userId, limit);
     }
 
     public Optional<Rental> find(Long userId, Long rentalId) {
@@ -114,7 +130,7 @@ public class RentalRepository {
                 SELECT start_at, %1$s AS end_at FROM machine_rentals r
                 WHERE machine_id = ? AND status IN %2$s AND %1$s >= NOW()
                 ORDER BY 1 LIMIT 200
-                """.formatted(TAKEN_UNTIL, ACTIVE),
+                """.formatted(TAKEN_UNTIL, BLOCKING),
                 (rs, rowNum) -> new BusyTime(WorkerRepository.time(rs, "start_at"), WorkerRepository.time(rs, "end_at")),
                 machineId);
     }
@@ -124,7 +140,7 @@ public class RentalRepository {
                 SELECT NOT EXISTS (SELECT 1 FROM machine_rentals r
                                    WHERE machine_id = ? AND status IN %s
                                      AND tstzrange(start_at, %s, '[]') && tstzrange(?, ?, '()'))
-                """.formatted(ACTIVE, TAKEN_UNTIL), Boolean.class, machineId, startAt, endAt);
+                """.formatted(BLOCKING, TAKEN_UNTIL), Boolean.class, machineId, startAt, endAt);
     }
 
     /** Withdrawn requests count too, since every one of them reached an owner. */
@@ -149,15 +165,27 @@ public class RentalRepository {
         return id;
     }
 
-    /** Empty when it was answered, withdrawn or too late, or belongs to someone else. */
+    /** Accepting starts the time to pay the deposit. Empty when it was answered, withdrawn or too late, or belongs to someone else. */
     public Optional<Changed> answer(Long rentalId, Long ownerId, boolean accepted) {
-        String status = accepted ? "CONFIRMED" : "DECLINED";
-        return change("r.id = ? AND m.owner_id = ? AND r.status = 'REQUESTED' AND r.answer_by > NOW()",
-                status, rentalId, ownerId).stream().findFirst()
+        String status = accepted ? "AWAITING_PAYMENT" : "DECLINED";
+        return changeAlso("r.id = ? AND m.owner_id = ? AND r.status = 'REQUESTED' AND r.answer_by > NOW()",
+                status, accepted ? "pay_by = LEAST(NOW() + INTERVAL '%d minutes', r.end_at)".formatted(properties.payMinutes()) : null,
+                rentalId, ownerId).stream().findFirst()
                 .map(changed -> save(changed, ownerId, "REQUESTED", status));
     }
 
-    /** Declines the requests that no longer fit next to a confirmed rental. */
+    /** Works a moment after the time to pay too, while the machine is still held. Empty when it is over or already paid. */
+    public Optional<Changed> confirmPaid(Long rentalId, Long customerId) {
+        return change("r.id = ? AND r.customer_id = ? AND r.status = 'AWAITING_PAYMENT'", "CONFIRMED", rentalId, customerId)
+                .stream().findFirst().map(changed -> save(changed, customerId, "AWAITING_PAYMENT", "CONFIRMED"));
+    }
+
+    public List<Changed> expireUnpaid() {
+        return change("r.status = 'AWAITING_PAYMENT' AND r.pay_by <= NOW()", "EXPIRED")
+                .stream().map(changed -> save(changed, null, "AWAITING_PAYMENT", "EXPIRED")).toList();
+    }
+
+    /** Declines the requests that no longer fit next to an accepted rental. */
     public List<Changed> declineOverlapping(Long rentalId, Long ownerId) {
         return change("""
                 r.status = 'REQUESTED' AND EXISTS (
@@ -172,9 +200,9 @@ public class RentalRepository {
                 .stream().map(changed -> save(changed, ownerId, "REQUESTED", "DECLINED")).toList();
     }
 
-    /** The renter can also withdraw a request, the owner declines it instead. */
+    /** Before the deposit is paid only the renter can step back, at no cost. The owner declines a request instead. */
     public Optional<Changed> cancel(Long rentalId, Long userId, CancelRequest why) {
-        for (String from : List.of("CONFIRMED", "REQUESTED")) {
+        for (String from : List.of("CONFIRMED", "AWAITING_PAYMENT", "REQUESTED")) {
             String side = from.equals("CONFIRMED") ? "? IN (r.customer_id, m.owner_id)" : "? = r.customer_id";
             Optional<Changed> changed = change(
                     "r.id = ? AND " + side + " AND r.status = '" + from + "' AND r.end_at > NOW()",
@@ -230,6 +258,12 @@ public class RentalRepository {
                 .stream().map(changed -> saveCancel(changed, null, "CONFIRMED", "NEVER_STARTED", null)).toList();
     }
 
+    /** After the decision about damage. Empty when that was made before. */
+    public Optional<Changed> completeDisputed(Long rentalId, Long adminId) {
+        return change("r.id = ? AND r.status = 'DISPUTED'", "COMPLETED", rentalId).stream().findFirst()
+                .map(changed -> save(changed, adminId, "DISPUTED", "COMPLETED"));
+    }
+
     public List<Changed> completeUnanswered(int hours) {
         return change("r.status = 'RETURN_SUBMITTED' AND r.return_submitted_at <= NOW() - make_interval(hours => ?)",
                 "COMPLETED", hours).stream().map(changed -> save(changed, null, "RETURN_SUBMITTED", "COMPLETED")).toList();
@@ -238,6 +272,24 @@ public class RentalRepository {
     /** Machines that should be back by now, each one only once. */
     public List<Changed> findNewlyOverdue() {
         return changeAlso("r.status = 'IN_USE' AND r.end_at < NOW() AND NOT r.overdue_notified", "IN_USE", "overdue_notified = TRUE");
+    }
+
+    /** The owner waits for a machine that should be back by now. Works once for each rental. */
+    public Optional<Changed> reportNotBack(Long rentalId, Long ownerId) {
+        return changeAlso("r.id = ? AND m.owner_id = ? AND r.status = 'IN_USE' AND r.end_at < NOW() AND r.not_back_reported_at IS NULL",
+                "IN_USE", "not_back_reported_at = NOW()", rentalId, ownerId).stream().findFirst();
+    }
+
+    /** Locks the rental. Empty when the machine is not overdue. */
+    public Optional<Long> lockOverdueRenter(Long rentalId) {
+        return jdbcTemplate.queryForList(
+                "SELECT customer_id FROM machine_rentals WHERE id = ? AND status = 'IN_USE' AND end_at < NOW() FOR UPDATE",
+                Long.class, rentalId).stream().findFirst();
+    }
+
+    public int countNotBack() {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM machine_rentals WHERE status = 'IN_USE' AND not_back_reported_at IS NOT NULL", Integer.class);
     }
 
     /** False when it is not completed or was already rated by this user. */
@@ -255,7 +307,7 @@ public class RentalRepository {
         return jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM machine_rentals
                                WHERE machine_id = ? AND status IN %s)
-                """.formatted(ACTIVE), Boolean.class, machineId);
+                """.formatted(BLOCKING), Boolean.class, machineId);
     }
 
     /** @param where fixed SQL from this class, values only go in as parameters */
@@ -302,12 +354,17 @@ public class RentalRepository {
         boolean mine = rs.getBoolean("mine");
         boolean active = ACTIVE.contains("'" + status + "'");
         // Only a machine that was really taken can come back late.
-        boolean taken = List.of("IN_USE", "RETURN_SUBMITTED", "COMPLETED").contains(status);
+        boolean taken = List.of("IN_USE", "RETURN_SUBMITTED", "DISPUTED", "COMPLETED").contains(status);
         int lateUnits = taken ? Math.max(0, rs.getInt("late_units")) : 0;
         BigDecimal price = rs.getBigDecimal("price");
         BigDecimal rate = rs.getBigDecimal("rate");
         BigDecimal operatorFee = rs.getBigDecimal("operator_fee");
         int units = rs.getInt("units");
+        BigDecimal lateFee = price.multiply(BigDecimal.valueOf(lateUnits)).divide(BigDecimal.valueOf(units), 2, RoundingMode.HALF_UP);
+        BigDecimal lateFine = BigDecimal.valueOf(lateUnits > 0 ? properties.lateFine() : 0);
+        Damage damage = damage(rs, mine);
+        BigDecimal approved = damage == null || damage.approved() == null ? BigDecimal.ZERO : damage.approved();
+        Deposit deposit = deposit(rs, status, price.add(lateFee).add(approved), lateFine);
         BigDecimal perUnit = operatorFee == null ? rate : rate.add(operatorFee);
         return new Rental(
                 rs.getLong("id"),
@@ -328,7 +385,7 @@ public class RentalRepository {
                 rs.getString("note"),
                 status,
                 WorkerRepository.time(rs, "answer_by"),
-                rs.getBoolean("running") && (status.equals("CONFIRMED") || (status.equals("REQUESTED") && !mine)),
+                rs.getBoolean("running") && (status.equals("CONFIRMED") || (List.of("REQUESTED", "AWAITING_PAYMENT").contains(status) && !mine)),
                 MarketplaceRepository.area(rs.getString("address")),
                 active ? MachineRepository.place(rs) : null,
                 rs.getDouble("other_rating"),
@@ -338,9 +395,39 @@ public class RentalRepository {
                 List.of((UUID[]) rs.getArray("handover_photos").getArray()),
                 List.of((UUID[]) rs.getArray("return_photos").getArray()),
                 lateUnits,
-                price.multiply(BigDecimal.valueOf(lateUnits)).divide(BigDecimal.valueOf(units), 2, RoundingMode.HALF_UP),
-                BigDecimal.valueOf(lateUnits > 0 ? properties.lateFine() : 0),
-                rs.getBoolean("rated")
+                lateFee,
+                lateFine,
+                rs.getBoolean("rated"),
+                WorkerRepository.time(rs, "pay_by"),
+                deposit,
+                deposit != null && deposit.paid() && status.equals("CONFIRMED") && !mine
+                        ? BigDecimal.valueOf(properties.cancelRenterShare()) : null,
+                damage,
+                WorkerRepository.time(rs, "not_back_reported_at")
         );
+    }
+
+    private static Damage damage(ResultSet rs, boolean mine) throws SQLException {
+        String status = rs.getString("damage_status");
+        return status == null ? null : new Damage(
+                status, rs.getString("owner_statement"), rs.getBigDecimal("claimed_amount"), rs.getBigDecimal("approved_amount"),
+                rs.getString("decision_reason"), !mine && status.equals("OPEN") && rs.getString("renter_statement") == null);
+    }
+
+    /** Null for a rental that ended without a deposit, and for one from before there were deposits. */
+    private Deposit deposit(ResultSet rs, String status, BigDecimal rent, BigDecimal fine) throws SQLException {
+        BigDecimal paid = rs.getBigDecimal("deposit_paid");
+        if (paid == null) {
+            return List.of("REQUESTED", "AWAITING_PAYMENT").contains(status)
+                    ? Deposit.afterReturn(BigDecimal.valueOf(properties.deposit()), false, rent, fine) : null;
+        }
+        boolean completed = status.equals("COMPLETED");
+        if (!completed && !status.equals("CANCELLED")) {
+            return Deposit.afterReturn(paid, true, rent, fine);
+        }
+        BigDecimal toOwner = rs.getBigDecimal("deposit_to_owner");
+        BigDecimal toRenter = rs.getBigDecimal("deposit_to_renter");
+        return new Deposit(paid, true, toOwner, toRenter, paid.subtract(toOwner).subtract(toRenter),
+                completed ? rent.subtract(toOwner) : BigDecimal.ZERO);
     }
 }

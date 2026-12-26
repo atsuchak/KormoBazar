@@ -1,6 +1,8 @@
 package com.kormobazar.controller;
 
 import com.kormobazar.dto.AccessTokenResponse;
+import com.kormobazar.dto.AdminDtos.CodeLogin;
+import com.kormobazar.dto.AdminDtos.CodeRequest;
 import com.kormobazar.dto.AuthResponse;
 import com.kormobazar.dto.ForgotPasswordRequest;
 import com.kormobazar.dto.LoginRequest;
@@ -8,6 +10,7 @@ import com.kormobazar.dto.LoginResponse;
 import com.kormobazar.dto.MessageResponse;
 import com.kormobazar.dto.ResetPasswordRequest;
 import com.kormobazar.dto.SignupRequest;
+import com.kormobazar.service.AdminLoginService;
 import com.kormobazar.service.AuthService;
 import com.kormobazar.service.TokenService;
 import jakarta.validation.Valid;
@@ -31,15 +34,18 @@ public class AuthController {
     private static final String REFRESH_COOKIE = "refresh_token";
 
     private final AuthService authService;
+    private final AdminLoginService adminLoginService;
     private final TokenService tokenService;
     private final boolean cookieSecure;
 
     public AuthController(
             AuthService authService,
+            AdminLoginService adminLoginService,
             TokenService tokenService,
             @Value("${app.auth.cookie-secure}") boolean cookieSecure
     ) {
         this.authService = authService;
+        this.adminLoginService = adminLoginService;
         this.tokenService = tokenService;
         this.cookieSecure = cookieSecure;
     }
@@ -51,7 +57,22 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        AuthResponse user = authService.login(request);
+        return signIn(authService.login(request));
+    }
+
+    /** The answer is the same for addresses that do not belong to an admin. */
+    @PostMapping("/admin/code")
+    public MessageResponse sendAdminCode(@Valid @RequestBody CodeRequest request) {
+        adminLoginService.sendCode(request.email());
+        return new MessageResponse("If this is an admin address, a code is on its way.");
+    }
+
+    @PostMapping("/admin/login")
+    public ResponseEntity<LoginResponse> adminLogin(@Valid @RequestBody CodeLogin request) {
+        return signIn(adminLoginService.login(request.email(), request.code()));
+    }
+
+    private ResponseEntity<LoginResponse> signIn(AuthResponse user) {
         String refreshToken = tokenService.createRefreshToken(user.id());
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshToken, TokenService.REFRESH_TOKEN_TTL))

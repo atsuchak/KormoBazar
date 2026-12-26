@@ -71,6 +71,13 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    // Only written by SQL, so saving a profile at the same moment cannot undo a suspension.
+    @Column(name = "suspended_at", insertable = false, updatable = false)
+    private OffsetDateTime suspendedAt;
+
+    @Column(name = "suspension_reason", length = 500, insertable = false, updatable = false)
+    private String suspensionReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

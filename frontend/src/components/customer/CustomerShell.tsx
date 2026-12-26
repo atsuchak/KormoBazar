@@ -9,6 +9,7 @@ import { Avatar } from "@/components/customer/Avatar";
 import { CountBadge, useNotifications } from "@/components/notifications/NotificationProvider";
 import { JobTimePrompt } from "@/components/customer/JobTime";
 import { RatingPrompt } from "@/components/shared/RatingPrompt";
+import { SuspensionNotice } from "@/components/shared/SuspensionNotice";
 import { Icon, type IconName } from "@/components/worker/icons";
 import { chatContent } from "@/data/chatContent";
 import { customerContent } from "@/data/customerContent";
@@ -29,32 +30,37 @@ export type CustomerNavKey =
   | "settings"
   | "more";
 
-const NAV: { key: CustomerNavKey; href: string; icon: IconName }[] = [
+interface NavItem {
+  key: CustomerNavKey;
+  href: string;
+  icon: IconName;
+}
+
+const NAV: NavItem[] = [
   { key: "home", href: "/dashboard", icon: "home" },
   { key: "workers", href: "/marketplace?tab=labor", icon: "jobs" },
   { key: "work", href: "/requests", icon: "work" },
   { key: "messages", href: "/messages", icon: "messages" },
   { key: "machines", href: "/marketplace?tab=equipment", icon: "machine" },
+];
+const ACCOUNT_NAV: NavItem[] = [
   { key: "notifications", href: "/notifications", icon: "bell" },
   { key: "profile", href: "/profile", icon: "profile" },
   { key: "settings", href: "/settings", icon: "settings" },
 ];
-/** Phones have room for four and the raised button. Everything else is on the "more" screen. */
-const PHONE_NAV: typeof NAV = [
-  ...NAV.filter(({ key }) => key === "home" || key === "workers" || key === "messages"),
-  { key: "more", href: "/more", icon: "more" },
-];
-const IN_MORE: CustomerNavKey[] = ["work", "machines", "notifications", "profile", "settings"];
+/** Phones have room for four and the booking button. Everything else is on the "more" screen, behind the photo at the top. */
+const PHONE_NAV = NAV.filter(({ key }) => key !== "machines");
 const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700";
 
 interface CustomerShellProps {
   active: CustomerNavKey;
   profile?: { fullName: string; profileImageUrl?: string | null };
+  suspensionReason?: string | null;
   children: ReactNode;
 }
 
 /** Frame of every customer screen: a sidebar on computers, a bottom bar on phones. */
-export function CustomerShell({ active, profile, children }: CustomerShellProps) {
+export function CustomerShell({ active, profile, suspensionReason, children }: CustomerShellProps) {
   const pathname = usePathname();
   const [lang] = useLanguage();
   const { unread: messages } = useChats();
@@ -69,8 +75,10 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
   // An open chat needs the whole phone screen for the text box and keyboard.
   const typing = useKeyboardOpen();
   const inChat = pathname.startsWith("/messages/");
-  // The raised button leads there, so no other entry is marked.
-  const phoneActive = pathname === "/requests/new" ? null : IN_MORE.includes(active) ? "more" : active;
+  // That screen has its own booking bar at the bottom of a phone.
+  const inWorker = pathname.startsWith("/marketplace/workers/");
+  // The booking button leads to "new". On phones, one entry finds workers and machines.
+  const phoneActive = pathname === "/requests/new" ? null : pathname.startsWith("/marketplace") ? "workers" : active;
 
   const badge = (key: CustomerNavKey, className?: string) =>
     key === "messages" ? (
@@ -82,51 +90,57 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
   return (
     <div
       onPointerDown={unlockRing}
-      className={`min-h-dvh bg-[#f8f9f8] text-ink lg:pl-60 ${lang === "bn" ? "font-bangla-mode" : "font-english-mode"}`}
+      className={`fresh-look min-h-dvh bg-canvas text-ink lg:pl-60 ${lang === "bn" ? "font-bangla-mode" : "font-english-mode"}`}
     >
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col overflow-y-auto border-r border-ink/8 bg-white px-3 py-5 lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col overflow-y-auto border-r border-ink/10 bg-white px-3 py-6 lg:flex">
         <Link href="/dashboard" className={`mx-2 w-fit rounded-lg ${FOCUS}`}>
           <BrandLogo size="sm" />
         </Link>
         <Link
           href="/requests/new"
-          className="mt-6 flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-700 text-[15px] font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          className="mt-6 flex h-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-action text-base font-semibold text-on-action transition-colors hover:bg-action-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
         >
           <Icon name="plus" className="h-[18px] w-[18px]" />
           {copy.nav.request}
         </Link>
         <Link
           href="/jobs/new"
-          className={`mt-2 flex h-11 shrink-0 items-center justify-center rounded-lg border border-ink/15 text-[15px] font-medium transition-colors hover:border-ink/30 ${FOCUS}`}
+          className={`mt-2 flex h-11 shrink-0 items-center justify-center rounded-[10px] border border-ink/20 text-base font-medium transition-colors hover:border-ink/40 ${FOCUS}`}
         >
           {copy.nav.post}
         </Link>
-        <nav className="mt-4">
-          <ul className="flex flex-col gap-1">
-            {NAV.map(({ key, href, icon }) => (
-              <li key={key}>
-                <Link
-                  href={href}
-                  aria-current={active === key ? "page" : undefined}
-                  className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors ${FOCUS} ${
-                    active === key ? "bg-ink/6 font-medium text-ink" : "text-ink-soft hover:bg-ink/4 hover:text-ink"
-                  }`}
-                >
-                  <Icon name={icon} className="h-[18px] w-[18px]" />
-                  <span className="flex-1">{labels[key]}</span>
-                  {badge(key)}
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <nav className="mt-6 flex flex-col gap-6">
+          {[NAV, ACCOUNT_NAV].map((group, i) => (
+            <ul key={i} className="flex flex-col gap-1">
+              {group.map(({ key, href, icon }) => (
+                <li key={key}>
+                  <Link
+                    href={href}
+                    aria-current={active === key ? "page" : undefined}
+                    className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors ${FOCUS} ${
+                      active === key ? "bg-lagoon-tint font-medium text-emerald-900" : "text-ink-soft hover:bg-ink/5 hover:text-ink"
+                    }`}
+                  >
+                    <Icon name={icon} className="h-[18px] w-[18px]" />
+                    <span className="flex-1">{labels[key]}</span>
+                    {badge(key)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ))}
         </nav>
 
-        <div className="mt-auto border-t border-ink/8 pt-3">
+        <div className="mt-auto pt-6">
           {profile && (
-            <div className="flex items-center gap-3 px-3 py-2">
+            <Link
+              href="/more"
+              aria-current={active === "more" ? "page" : undefined}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-ink/5 ${FOCUS}`}
+            >
               <Avatar name={profile.fullName} src={profile.profileImageUrl} className="h-8 w-8 text-sm" />
               <span className="truncate text-[15px] font-medium">{profile.fullName}</span>
-            </div>
+            </Link>
           )}
           <button
             type="button"
@@ -140,21 +154,36 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
       </aside>
 
       <header
-        className={`${inChat ? "hidden" : "flex"} sticky top-0 z-30 h-14 items-center justify-between border-b border-ink/8 bg-white px-4 lg:hidden`}
+        className={`${inChat ? "hidden" : "flex"} on-lagoon sticky top-0 z-30 h-14 items-center justify-between px-4 lg:hidden`}
       >
         <Link href="/dashboard" className={`rounded-lg ${FOCUS}`}>
           <BrandLogo size="sm" />
         </Link>
-        <Link
-          href="/notifications"
-          aria-label={labels.notifications}
-          className={`relative -mr-2 flex h-11 w-11 items-center justify-center rounded-lg text-ink-soft hover:text-ink ${FOCUS}`}
-        >
-          <Icon name="bell" />
-          {badge("notifications", "absolute right-0 top-0")}
-        </Link>
+        <div className="-mr-1 flex items-center gap-2">
+          <Link
+            href="/notifications"
+            aria-label={labels.notifications}
+            className={`relative flex h-11 w-11 items-center justify-center rounded-lg ${FOCUS}`}
+          >
+            <Icon name="bell" />
+            {badge("notifications", "absolute right-0 top-0")}
+          </Link>
+          <Link
+            href="/more"
+            aria-label={labels.more}
+            aria-current={active === "more" ? "page" : undefined}
+            className={`flex h-11 w-11 items-center justify-center rounded-full ${FOCUS}`}
+          >
+            {profile ? (
+              <Avatar name={profile.fullName} src={profile.profileImageUrl} className="h-9 w-9 text-base ring-1 ring-ink/40" />
+            ) : (
+              <Icon name="profile" />
+            )}
+          </Link>
+        </div>
       </header>
 
+      <SuspensionNotice reason={suspensionReason} hidden={inChat} />
       <main
         className={
           active === "messages"
@@ -166,7 +195,7 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
       </main>
 
       <nav
-        className={`${inChat || typing ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-t-[28px] border-t border-ink/8 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgb(21_38_28/0.08)] lg:hidden`}
+        className={`${inChat || inWorker || typing ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 border-t border-ink/10 bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:hidden`}
       >
         <ul className="mx-auto flex max-w-lg">
           {PHONE_NAV.map(({ key, href, icon }) => {
@@ -176,28 +205,29 @@ export function CustomerShell({ active, profile, children }: CustomerShellProps)
                 <Link
                   href={href}
                   aria-current={current ? "page" : undefined}
-                  className={`flex h-[72px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-3xl text-[13px] leading-4 transition-colors ${FOCUS} ${
-                    current ? "font-medium text-emerald-800" : "text-ink-soft"
+                  className={`flex h-[72px] flex-col relative items-center justify-center gap-1 whitespace-nowrap text-[13px] leading-4 transition-colors ${FOCUS} ${
+                    current ? "font-semibold text-lagoon" : "text-ink-soft"
                   }`}
                 >
-                  <span className={`relative rounded-full px-4 py-1 transition-colors ${current ? "bg-emerald-100" : ""}`}>
+                  {current && <span aria-hidden="true" className="absolute inset-x-3 top-0 h-[3px] bg-lagoon" />}
+                  <span className="relative px-3 py-0.5">
                     <Icon name={icon} />
                     {badge(key, "absolute -top-1 right-0.5")}
                   </span>
-                  {labels[key]}
+                  {key === "workers" ? copy.nav.find : labels[key]}
                 </Link>
               </li>
             );
-            if (key !== "messages") return link;
+            if (key !== "work") return link;
             return (
               <Fragment key={key}>
                 <li className="min-w-0 flex-1">
                   <Link
                     href="/requests/new"
-                    className="group flex h-[72px] flex-col items-center justify-end gap-1 whitespace-nowrap pb-3 text-[13px] font-semibold leading-4 outline-none"
+                    className="group flex h-[72px] flex-col items-center justify-center gap-1 whitespace-nowrap text-[13px] font-semibold leading-4 outline-none"
                   >
-                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white bg-emerald-700 text-white shadow-md transition-colors group-hover:bg-emerald-800 group-focus-visible:outline-2 group-focus-visible:outline-emerald-700">
-                      <Icon name="plus" className="h-7 w-7" />
+                    <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-[10px] bg-action text-on-action transition-colors group-hover:bg-action-press group-focus-visible:outline-2 group-focus-visible:outline-emerald-700">
+                      <Icon name="plus" />
                     </span>
                     {copy.nav.request}
                   </Link>

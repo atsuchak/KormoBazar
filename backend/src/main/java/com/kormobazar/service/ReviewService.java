@@ -3,7 +3,7 @@ package com.kormobazar.service;
 import com.kormobazar.dto.ReviewDtos.CreateReview;
 import com.kormobazar.dto.ReviewDtos.PendingReview;
 import com.kormobazar.exception.ApiException;
-import com.kormobazar.model.User;
+import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.ReviewRepository;
 import com.kormobazar.repository.UserRepository;
 import java.util.List;
@@ -36,7 +36,8 @@ public class ReviewService {
     }
 
     private void requireActive(Long userId) {
-        if (!userRepository.findById(userId).map(User::isActive).orElse(false)) {
+        if (!userRepository.findById(userId)
+                .map(user -> user.isActive() && user.getRole() != UserRole.ADMIN).orElse(false)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "This account cannot do that");
         }
     }

@@ -12,7 +12,7 @@ export default function CustomerNotificationsPage() {
       <div className="lg:hidden">
         <BackLink href="/more" />
       </div>
-      <h1 className="mb-4 text-[28px] font-semibold leading-10">{notificationContent[lang].title}</h1>
+      <h1 className="mb-4 text-[30px] font-semibold leading-[1.3]">{notificationContent[lang].title}</h1>
       <NotificationList />
     </div>
   );

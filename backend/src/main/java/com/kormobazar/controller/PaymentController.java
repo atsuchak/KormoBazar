@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Starts advance payments and takes the public SSLCommerz callbacks, which prove nothing by themselves. */
+/** Starts payments and takes the public SSLCommerz callbacks, which prove nothing by themselves. */
 @RestController
 public class PaymentController {
 
@@ -28,6 +28,11 @@ public class PaymentController {
     @PostMapping("/api/customer/work-requests/{id}/pay")
     public PaymentPage pay(@CurrentUserId Long userId, @PathVariable Long id) {
         return new PaymentPage(paymentService.start(userId, id));
+    }
+
+    @PostMapping("/api/rentals/{id}/pay")
+    public PaymentPage payDeposit(@CurrentUserId Long userId, @PathVariable Long id) {
+        return new PaymentPage(paymentService.startDeposit(userId, id));
     }
 
     /** The customer's browser arrives here from the payment page and goes on to the booking. */

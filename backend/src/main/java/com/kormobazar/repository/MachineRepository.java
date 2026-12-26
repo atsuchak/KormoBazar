@@ -20,23 +20,33 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MachineRepository {
 
+    /** Confirmed rentals that an owner cancelled or did not show up for, without excused ones. Put in the owner. */
+    static final String GIVEN_UP = """
+            FROM machine_rental_history h
+            JOIN machine_rentals r ON r.id = h.rental_id
+            JOIN machines x ON x.id = r.machine_id
+            WHERE x.owner_id = %s
+              AND (h.actor_id = x.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
+              AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED' AND NOT h.excused
+            """;
+    /** The ones that make the radius smaller now. An accepted appeal of a blocked owner starts the count again. */
+    static final String COUNTED = GIVEN_UP + """
+              AND h.created_at > COALESCE((SELECT MAX(e.decided_at) FROM owner_appeals e
+                                           WHERE e.user_id = x.owner_id AND e.status = 'ACCEPTED'), '-infinity')
+            """;
+
     /** Parameters: start radius, viewer, viewer. Listings from before rentals can have no price, those are left out. */
     private static final String MACHINE_SQL = """
-            SELECT m.id, m.owner_id, m.name, m.condition, m.description, m.operator_fee, m.address,
+            SELECT m.id, m.owner_id, m.name, m.condition, m.description, m.operator_fee, m.address, m.hidden_at, m.hidden_reason,
                    COALESCE(m.daily_rate, m.hourly_rate) AS rate,
                    CASE WHEN m.daily_rate IS NULL THEN 'HOURLY' ELSE 'DAILY' END AS rent_unit,
-                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
-                   o.full_name AS owner_name,
+                   c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
+                   o.full_name AS owner_name, o.suspended_at IS NOT NULL AS owner_suspended,
                    ST_Y(m.location::geometry) AS latitude, ST_X(m.location::geometry) AS longitude,
                    v.location IS NOT NULL AS viewer_has_place,
                    ST_Distance(m.location, v.location) / 1000 AS distance_km,
                    ARRAY(SELECT p.id FROM machine_photos p WHERE p.machine_id = m.id ORDER BY p.position) AS photos,
-                   ? - (SELECT COUNT(*) FROM machine_rental_history h
-                        JOIN machine_rentals r ON r.id = h.rental_id
-                        JOIN machines x ON x.id = r.machine_id
-                        WHERE x.owner_id = m.owner_id
-                          AND (h.actor_id = m.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
-                          AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED') AS radius_km,
+                   ? - (SELECT COUNT(*) %s) AS radius_km,
                    (SELECT ROUND(AVG(w.rating), 1) FROM machine_rental_reviews w JOIN machine_rentals r ON r.id = w.rental_id
                     WHERE r.machine_id = m.id AND w.reviewer_id = r.customer_id) AS rating,
                    (SELECT COUNT(*) FROM machine_rental_reviews w JOIN machine_rentals r ON r.id = w.rental_id
@@ -47,7 +57,7 @@ public class MachineRepository {
             JOIN users o ON o.id = m.owner_id
             LEFT JOIN users v ON v.id = CAST(? AS BIGINT)
             WHERE m.status <> 'INACTIVE' AND o.is_active AND COALESCE(m.daily_rate, m.hourly_rate) IS NOT NULL
-            """;
+            """.formatted(COUNTED.formatted("m.owner_id"));
 
     private final JdbcTemplate jdbcTemplate;
     private final RentalProperties rental;
@@ -62,7 +72,7 @@ public class MachineRepository {
         String like = "%" + query.toLowerCase() + "%";
         return jdbcTemplate.query("""
                 SELECT * FROM (%s) t
-                WHERE NOT t.mine AND t.radius_km >= ?
+                WHERE NOT t.mine AND NOT t.owner_suspended AND t.hidden_at IS NULL AND t.radius_km >= ?
                   AND (NOT t.viewer_has_place OR t.distance_km <= t.radius_km)
                   AND (CAST(? AS BIGINT) IS NULL OR t.category_id = ?)
                   AND LOWER(CONCAT_WS(' ', t.name, t.category_name, t.category_name_bn, t.description,
@@ -73,10 +83,11 @@ public class MachineRepository {
                 rental.radiusKm(), viewerId, viewerId, rental.minRadiusKm(), categoryId, categoryId, like, limit, offset);
     }
 
-    /** Empty when it was removed, or when its owner may no longer rent out and someone else looks at it. */
+    /** Empty when it was removed. Others also do not see it when it is hidden, or its owner is suspended or may no longer rent out. */
     public Optional<Machine> find(Long viewerId, Long machineId) {
         return jdbcTemplate.query(
-                "SELECT * FROM (" + MACHINE_SQL + ") t WHERE t.id = ? AND (t.mine OR t.radius_km >= ?)",
+                "SELECT * FROM (" + MACHINE_SQL + ") t WHERE t.id = ?"
+                        + " AND (t.mine OR (t.radius_km >= ? AND NOT t.owner_suspended AND t.hidden_at IS NULL))",
                 MachineRepository::machine,
                 rental.radiusKm(), viewerId, viewerId, machineId, rental.minRadiusKm()).stream().findFirst();
     }
@@ -88,18 +99,13 @@ public class MachineRepository {
 
     /** The radius shrinks by 1 km with every confirmed rental that the owner cancelled or did not show up for. */
     public int radiusKm(Long ownerId) {
-        return rental.radiusKm() - jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM machine_rental_history h
-                JOIN machine_rentals r ON r.id = h.rental_id
-                JOIN machines m ON m.id = r.machine_id
-                WHERE m.owner_id = ? AND (h.actor_id = m.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
-                  AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED'
-                """, Integer.class, ownerId);
+        return rental.radiusKm()
+                - jdbcTemplate.queryForObject("SELECT COUNT(*) " + COUNTED.formatted("?"), Integer.class, ownerId);
     }
 
     public List<Category> findCategories() {
         return jdbcTemplate.query("""
-                SELECT id AS category_id, name AS category_name, name_bn AS category_name_bn FROM categories
+                SELECT id AS category_id, name AS category_name, name_bn AS category_name_bn, icon AS category_icon FROM categories
                 WHERE domain = 'MACHINERY' AND is_active ORDER BY id
                 """, (rs, rowNum) -> WorkerRepository.category(rs));
     }
@@ -198,7 +204,8 @@ public class MachineRepository {
                 rs.getDouble("rating"),
                 rs.getInt("ratings"),
                 mine,
-                place
+                place,
+                mine ? rs.getString("hidden_reason") : null
         );
     }
 

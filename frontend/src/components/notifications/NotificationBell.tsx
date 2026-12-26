@@ -32,10 +32,10 @@ export function NotificationBell() {
         aria-label={copy.title}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="relative flex h-12 w-12 items-center justify-center rounded-lg text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
+        className="relative flex h-12 w-12 items-center justify-center rounded-[18px] border border-ink/10 bg-white text-ink transition-colors hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
       >
-        <Icon name="bell" className="h-7 w-7" />
-        <CountBadge count={unread} label={copy.unread} className="absolute right-0 top-0.5" />
+        <Icon name="bell" />
+        <CountBadge count={unread} label={copy.unread} className="absolute -right-1 -top-1" />
       </button>
       {open && (
         <>
@@ -45,7 +45,7 @@ export function NotificationBell() {
             aria-label={copy.title}
             // Visited screens stay mounted, so following a link has to close it.
             onClick={(e) => (e.target as Element).closest("a") && setOpen(false)}
-            className="absolute right-0 top-full z-50 flex max-h-[70dvh] w-[min(24rem,calc(100vw-1.5rem))] flex-col rounded-2xl bg-white p-3 shadow-lg shadow-ink/20"
+            className="fixed inset-x-3 top-18 z-50 flex max-h-[70dvh] flex-col md:absolute md:left-auto md:right-0 md:top-full md:w-96 rounded-2xl bg-white p-3 shadow-lg shadow-ink/20"
           >
             <h2 className="px-2 pb-2 text-lg font-semibold">{copy.title}</h2>
             <div className="min-h-0 overflow-y-auto">

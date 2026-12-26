@@ -6,7 +6,7 @@ import com.kormobazar.dto.ChatResponses.Message;
 import com.kormobazar.dto.ChatResponses.MessageEvent;
 import com.kormobazar.dto.ChatResponses.MessagePage;
 import com.kormobazar.exception.ApiException;
-import com.kormobazar.model.User;
+import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.ChatRepository;
 import com.kormobazar.repository.UserRepository;
 import java.util.List;
@@ -69,7 +69,8 @@ public class ChatService {
     }
 
     private void requireActive(Long userId) {
-        if (!userRepository.findById(userId).map(User::isActive).orElse(false)) {
+        if (!userRepository.findById(userId)
+                .map(user -> user.isActive() && user.getRole() != UserRole.ADMIN).orElse(false)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "This account cannot do that");
         }
     }

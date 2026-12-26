@@ -2,7 +2,6 @@ package com.kormobazar.repository;
 
 import com.kormobazar.dto.ChatResponses.Chat;
 import com.kormobazar.dto.ChatResponses.Message;
-import com.kormobazar.dto.WorkerResponses.Category;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -35,18 +34,19 @@ public class ChatRepository {
         return jdbcTemplate.query("""
                 WITH chats AS (
                     SELECT r.id AS chat_id, r.id AS request_id, NULL::BIGINT AS rental_id, r.category_id,
-                           NULL AS machine_name, r.created_at,
+                           NULL AS machine_name, r.created_at, r.start_at,
                            CASE WHEN r.customer_id = ? THEN r.assigned_worker_id ELSE r.customer_id END AS other_id
                     FROM work_requests r
                     WHERE r.status = 'CONFIRMED' AND (r.customer_id = ? OR r.assigned_worker_id = ?)
                     UNION ALL
-                    SELECT -r.id, NULL, r.id, k.category_id, k.name, r.created_at,
+                    SELECT -r.id, NULL, r.id, k.category_id, k.name, r.created_at, r.start_at,
                            CASE WHEN r.customer_id = ? THEN k.owner_id ELSE r.customer_id END
                     FROM machine_rentals r
                     JOIN machines k ON k.id = r.machine_id
                     WHERE r.status IN %s AND (r.customer_id = ? OR k.owner_id = ?)
                 )
-                SELECT t.chat_id, t.machine_name, c.id AS category_id, c.name, c.name_bn, u.full_name,
+                SELECT t.chat_id, t.machine_name, t.start_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn,
+                       c.icon AS category_icon, u.full_name,
                        m.id AS message_id, m.sender_id = ? AS mine, m.body, m.created_at,
                        (SELECT COUNT(*) FROM chat_messages x
                         WHERE (x.request_id = t.request_id OR x.rental_id = t.rental_id)
@@ -62,9 +62,10 @@ public class ChatRepository {
                 """.formatted(RentalRepository.ACTIVE),
                 (rs, rowNum) -> new Chat(
                         rs.getLong("chat_id"),
-                        new Category(rs.getLong("category_id"), rs.getString("name"), rs.getString("name_bn")),
+                        WorkerRepository.category(rs),
                         rs.getString("machine_name"),
                         rs.getString("full_name"),
+                        rs.getObject("start_at", OffsetDateTime.class),
                         rs.getObject("message_id") == null ? null : MESSAGE.mapRow(rs, rowNum),
                         rs.getInt("unread")
                 ),
@@ -88,7 +89,7 @@ public class ChatRepository {
         return jdbcTemplate.queryForList(sql, Long.class, userId, Math.abs(chatId), userId, userId).stream().findFirst();
     }
 
-    private static String column(Long chatId) {
+    static String column(Long chatId) {
         return chatId < 0 ? "rental_id" : "request_id";
     }
 

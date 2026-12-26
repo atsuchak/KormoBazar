@@ -1,6 +1,6 @@
 package com.kormobazar.service;
 
-import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.CustomerDashboardResponse.ChecklistItem;
 import com.kormobazar.dto.CustomerDashboardResponse.GigCard;
 import com.kormobazar.dto.CustomerDashboardResponse.GigPage;
@@ -29,13 +29,13 @@ public class CustomerDashboardService {
     private final UserRepository userRepository;
     private final CustomerDashboardRepository dashboardRepository;
     private final WorkerRepository workerRepository;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
 
     public CustomerDashboardService(
             UserRepository userRepository,
             CustomerDashboardRepository dashboardRepository,
             WorkerRepository workerRepository,
-            MatchingProperties matching
+            MatchingSettings matching
     ) {
         this.userRepository = userRepository;
         this.dashboardRepository = dashboardRepository;
@@ -45,12 +45,7 @@ public class CustomerDashboardService {
 
     @Transactional(readOnly = true)
     public CustomerDashboardResponse getDashboard(Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
-
-        if (!user.isActive()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "This account is currently inactive");
-        }
+        User user = WorkRequestService.requireActive(userRepository, userId, UserRole.CUSTOMER);
 
         return new CustomerDashboardResponse(
                 new ProfileSummary(
@@ -61,7 +56,9 @@ public class CustomerDashboardService {
                         workerRepository.findLocation(userId).orElse(null)
                 ),
                 workerRepository.findLaborCategories(),
-                matching.advanceAmount()
+                matching.get().advanceAmount(),
+                matching.get().holdMinutes(),
+                user.getSuspensionReason()
         );
     }
 
@@ -80,7 +77,8 @@ public class CustomerDashboardService {
                 ? new GeoPoint(latitude, longitude)
                 : workerRepository.findLocation(customerId)
                         .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Location is needed to show the map"));
-        return new WorkerMap(center, dashboardRepository.findWorkersNear(center, matching.radiusMaxKm(), MAP_LIMIT));
+        int radiusKm = matching.get().radiusMaxKm();
+        return new WorkerMap(center, radiusKm, dashboardRepository.findWorkersNear(center, radiusKm, MAP_LIMIT));
     }
 
     public static List<ChecklistItem> buildChecklist(User user) {
