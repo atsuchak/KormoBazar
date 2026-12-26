@@ -2,7 +2,7 @@
 
 ## Software Requirements Specification (SRS)
 
-**Version:** 0.14  
+**Version:** 0.15  
 **Status:** Revised implementation baseline  
 **Project type:** Location-based, two-sided digital marketplace  
 **Primary platforms:** Mobile-first responsive web application / Progressive Web App (PWA)
@@ -138,7 +138,7 @@ Do not introduce microservices. Use a modular monolith in Spring Boot. Do not ad
 - The signup form asks for name, email, password, and account type (Customer or Worker). The first username is the part of the email before the "@", with a number behind it when it is taken. An email name that is too short or only a number gets a generated username.
 - Users can change their username in the profile. No two accounts share one. It has 3 to 30 small letters, numbers, dots or underscores, with at least one letter. Links to a worker use the username.
 - Phone number and address are added later from the profile.
-- Phone number is required before a worker goes online or applies for work. It is not verified by OTP, because SMS has a cost.
+- Phone number is required before a worker goes online or applies for work, and before a customer posts a job. It is not verified by OTP, because SMS has a cost.
 - Email is verified through a link sent to the account email.
 - A forgotten password is reset through an emailed link that works once and for 30 minutes. It signs the user out everywhere.
 - Emails are sent only for email verification, password reset, a paid advance booking, and the customer's invoice after completed work. All other news uses in-app and push notifications.
@@ -202,18 +202,21 @@ A job post includes:
 - Optional requirements.
 - Status: open, partially filled, filled, waiting for a new time, cancelled, or expired.
 
+The customer needs a phone number in the profile before posting a job.
+
 One post takes at most 50 workers. A booked worker takes one place, and the place opens again when that booking is cancelled or expires. Completed work keeps its place. A full post is not shown to workers.
 
 When the start time passes with free places, the post is hidden from workers and the customer is asked for a new start time or to close it. A new time keeps the duration, and waiting applicants are notified. Workers who are already booked keep their own time. Without an answer the post expires 12 hours after its start time (initial default).
 
 A provider's own service stays visible while the provider is working. Only the booked time is blocked in the calendar.
 
-Providers can discover relevant job posts and apply. A job application does not itself reserve the provider's availability.
+Providers can discover relevant job posts and apply. They see the photo of the customer on a post, the name only once there is a booking. A job application does not itself reserve the provider's availability.
 
 ### 7.3 Job applications and price offers
 
 - Providers can submit an application to a job post.
 - A customer can review and accept or reject applications.
+- A provider who cancelled the booking of a job post can apply to it again while it is open, and the home screen keeps suggesting it, since the provider may have time again. A provider whom the customer rejected, or who did not come, cannot.
 - Application status and history must be stored.
 - A price offer can be submitted where the job allows negotiation.
 - An offer does not reserve a slot until the required booking flow creates a temporary hold.
@@ -355,6 +358,13 @@ The MVP supports real-time and advance labor bookings. Their confirmation rules 
 9. After verified successful payment, the system converts the hold into a confirmed booking and sends confirmation to both parties.
 10. If payment fails, is abandoned, or the hold expires, the request expires and the slot is released. Any late payment callback must be reconciled safely and must not create a conflicting booking.
 11. Contact details and booking communication are unlocked according to the confirmed-booking policy.
+
+**Several days of one provider (product owner decision):**
+
+- The customer can choose up to 10 days at once. The booking payment is BDT 500 **once**, for any number of days. One verified payment confirms all of them.
+- All days are booked together or not at all, at the listed price of the provider, with the same start time and duration. Each day is then its own booking, with its own start, completion, bill and review.
+- The BDT 500 counts towards the price of the last day.
+- If today is one of the days, it needs no payment. The provider is asked for it separately, as for any booking for today.
 
 ### 10.3 Temporary slot hold and timeout rules
 
@@ -510,6 +520,7 @@ Record the actor, reason, timestamp, and related booking. Cancellation must trig
 - Customer cancels a confirmed advance booking: of the BDT 500, 200 go back to the customer, 200 go to the provider and 100 stay with KormoBazar. The amounts are configurable.
 - Provider cancels a confirmed advance booking: the customer gets the full BDT 500 back. No replacement search starts.
 - Either side can cancel confirmed work until the provider has pressed "Start work" at the place of work, also after the booked start time. Nobody can cancel once one side has said that the work is done.
+- Several days with one payment (product owner decision): each day can be cancelled on its own. While other days are left, nobody gets money and the BDT 500 stays with them, no matter which side cancelled or did not come. When the last day that is left ends this way, the rules above apply to it.
 
 ### 13.3 Real-time cancellation
 
@@ -660,6 +671,7 @@ The rules in this section are decisions of the product owner. They replace the e
 - **Before the deposit is paid:** the renter can withdraw at no cost. The owner cannot step back during these 20 minutes.
 - **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full, also when the owner does not come.
 - Below 10 km the owner is blocked from renting out machines and from accepting requests. The rest of the account stays open.
+- The app does not tell owners the distance (user decision), only admins see it. Before cancelling, owners read that doing it often blocks them.
 - A blocked owner can appeal once for each block. An admin accepts or rejects it with a reason that the owner reads. After an accepted appeal the owner starts again with 20 km. The history stays, but only later cancellations count. A rejected appeal is final for that block.
 
 ### 16.5 Deposit
@@ -804,7 +816,7 @@ All sensitive admin actions must be recorded in an audit log.
 
 ### 19.7 Reports
 
-- Signed-in users can report a worker profile, a review, a gig, a job post, a machine or a chat they are part of. They choose a reason, "Something else" needs a text. The limit is 10 reports per day, and one open report per user and target.
+- Signed-in users can report a worker profile, a review, a gig, a job post they applied to, a machine or a chat they are part of. They choose a reason, "Something else" needs a text. The limit is 10 reports per day, and one open report per user and target.
 - The report keeps a copy of the content, so a later change does not hide it. A chat report keeps up to the latest 200 messages. An admin opens them in a step of its own, which is written to the audit log.
 - An admin dismisses the report, hides the content, warns or suspends the user. One decision closes all open reports on the same target.
 - The reporter is told that the report was looked at, without the result. The reported user never learns who reported.
@@ -852,6 +864,11 @@ All sensitive admin actions must be recorded in an audit log.
 
 - Work, job posts, rentals, payments and payouts can be exported with the current filters. bKash numbers are masked and addresses are left out. Every export is written to the audit log.
 
+### 19.15 Call requests
+
+- A visitor without an account can leave a mobile number and an optional question on the landing page. The limit is 3 requests per number and 300 in total within 24 hours (initial defaults).
+- Admins see who waits for a call, the oldest first, call the number and mark it as called with a short note. The mark is in the audit log.
+
 ## 20. AI Integration, Later Phase
 
 Google Gemini may later support:
@@ -859,7 +876,7 @@ Google Gemini may later support:
 - Natural-language search understanding.
 - Turning rough job descriptions into structured fields.
 - Bangla/English query assistance.
-- FAQ and platform guidance.
+- FAQ and platform guidance. The chatbot on the landing page is only the screen for it so far: it shows the answers of the FAQ and offers to leave a number.
 
 AI must not independently confirm bookings, override availability, determine payments, decide disputes, or bypass authorization. Core matching, booking, scheduling, and payment rules remain deterministic backend logic.
 
@@ -902,7 +919,9 @@ AI must not independently confirm bookings, override availability, determine pay
 
 ### 21.5 Visual design
 
-- Light green theme. Primary action: Tailwind `emerald-700`. Page background on mobile home and account screens: `#eef7f0`. Text: `#15261c`, secondary text: `#4b5e52`.
+- Theme "Lagoon and Clay" for the landing, account, customer and worker screens: main surfaces `#0a7a81` and main action `#b85a32`, both with white text, page `#f5f9f9`, text `#0f2a2d`. The full palette and the rules for its use are in `docs/ui-redesign-plan.md`.
+- Worker screens use the same colors with their own layout: no banner, and a navigation bar that is lagoon when online and white when offline, always with the state in words.
+- The admin screens keep the light green theme until their own redesign: primary action Tailwind `emerald-700`, text `#15261c`, secondary text `#4b5e52`.
 - White inputs and cards. No decorative gradients, glows, or emoji.
 - Phones open on an app-style home screen with the logo, sign up, sign in, and help. Larger screens open on the landing page.
 
@@ -1137,6 +1156,7 @@ Do not invent answers to these items. Keep relevant implementation configurable 
 | Provider payout | **OPEN:** Who receives platform-collected funds, by what method, and on what schedule? |
 | Platform commission | **OPEN:** Whether commission exists, rate/type, and who pays it |
 | Group booking amount | **OPEN:** BDT 500 once per group/job or once per worker booking? |
+| Several days of one provider | Decided: BDT 500 once, taken off the last day. See Sections 10.2 and 13.2 |
 | Partial group cancellation/refund | **OPEN:** Refund and replacement treatment when only some workers cancel |
 | Customer advance-booking cancellation | Decided: 200 customer, 200 provider, 100 KormoBazar. See Section 13.2 |
 | BDT 500 amount | Initial proposed amount; admin-configurable and subject to approval |
@@ -1181,4 +1201,4 @@ Treat this SRS as the product requirements baseline.
 
 ---
 
-**Document note:** SRS v0.7 adds chat, handover, return, late return, and ratings of machinery rental. SRS v0.6 replaces the draft of machinery rental with the decisions of the product owner. SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.
+**Document note:** SRS v0.15 replaces the visual theme of the landing, account and customer screens in Section 21.5. SRS v0.7 adds chat, handover, return, late return, and ratings of machinery rental. SRS v0.6 replaces the draft of machinery rental with the decisions of the product owner. SRS v0.5 replaces phone OTP with email verification, sets the customer offer amount for real-time requests, and adds the rules for going online. SRS v0.4 sets email and password signup, separate Customer and Worker account types, the machinery owner upgrade, and the visual theme. SRS v0.3 revises the initial v0.2 baseline by clarifying booking confirmation, temporary slot holds, payment timing, roadmap order, notifications, and MVP scope. Business decisions explicitly marked **OPEN** require approval before the related production workflow is finalized.

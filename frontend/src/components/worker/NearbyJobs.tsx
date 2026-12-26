@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PointMap } from "@/components/shared/PointMap";
-import { JobCard } from "@/components/worker/JobCard";
+import { JobRow } from "@/components/worker/JobCard";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { workerContent } from "@/data/workerContent";
@@ -11,10 +11,10 @@ import { ApiError, fetchJobMap, type JobMapData, type MapJob } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
 import { getPoint } from "@/lib/location";
 
-/** Open jobs around the worker, shared by the map and the cards below it. */
-export function useNearbyJobs() {
+/** Open jobs of one kind around the worker, shared by the map and the rows below it. */
+export function useNearbyJobs(kind: number | null) {
   const [data, setData] = useState<JobMapData | null>(null);
-  const [selected, setSelected] = useState<MapJob[]>([]);
+  const [tapped, setSelected] = useState<MapJob[]>([]);
   const [error, setError] = useState<"location" | "failed" | null>(null);
 
   const load = useCallback(() => {
@@ -28,22 +28,32 @@ export function useNearbyJobs() {
       .catch((err) => setError(err instanceof ApiError && err.status === 400 ? "location" : "failed"));
   }, []);
 
-  return { data, selected, setSelected, error, load };
+  // The map draws its dots again when they change, so they stay the same objects.
+  const jobs = useMemo(() => (data?.jobs ?? []).filter(({ job }) => !kind || job.category.id === kind), [data, kind]);
+  const selected = useMemo(() => tapped.filter((found) => jobs.includes(found)), [tapped, jobs]);
+
+  return { data, jobs, selected, setSelected, error, load };
 }
 
 type NearbyJobs = ReturnType<typeof useNearbyJobs>;
+
+/** Applications sent since the screen was opened, so the list and the map agree. */
+export interface AppliedJobs {
+  applied: number[];
+  onApplied: (id: number) => void;
+}
 
 /** Fills the height of its parent. */
 export function NearbyMap({ nearby }: { nearby: NearbyJobs }) {
   const [lang] = useLanguage();
   const { map: copy, notices, common } = workerContent[lang];
-  const { data, setSelected, error, load } = nearby;
+  const { data, jobs, setSelected, error, load } = nearby;
 
   if (data) {
     return (
       <PointMap
         center={data.center}
-        points={data.jobs}
+        points={jobs}
         zones={data.hotZones}
         dotLabel={copy.jobsHere}
         onSelect={setSelected}
@@ -53,7 +63,7 @@ export function NearbyMap({ nearby }: { nearby: NearbyJobs }) {
   if (error !== "location") return <LoadState failed={error !== null} onRetry={load} />;
   return (
     <div className="px-5 py-8">
-      <p role="alert" className="mb-4 text-base leading-6">
+      <p role="alert" className="mb-4 text-center text-base leading-6">
         {notices.location}
       </p>
       <button type="button" onClick={load} className={SECONDARY_BUTTON}>
@@ -67,10 +77,10 @@ export function NearbyMap({ nearby }: { nearby: NearbyJobs }) {
 }
 
 /** What the map colors mean, then the jobs at the tapped dot. */
-export function NearbyResults({ nearby }: { nearby: NearbyJobs }) {
+export function NearbyResults({ nearby, applied, onApplied }: { nearby: NearbyJobs } & AppliedJobs) {
   const [lang] = useLanguage();
   const { map: copy, jobs: jobsCopy } = workerContent[lang];
-  const { data, selected } = nearby;
+  const { data, jobs, selected } = nearby;
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,11 +104,21 @@ export function NearbyResults({ nearby }: { nearby: NearbyJobs }) {
           {copy.me}
         </li>
       </ul>
-      <div ref={listRef} aria-live="polite" className="flex scroll-mb-32 flex-col gap-3 px-5">
+      <div ref={listRef} aria-live="polite" className="scroll-mb-32 px-5">
         {selected.length > 0 ? (
-          selected.map(({ job }) => <JobCard key={job.id} job={job} />)
+          <ul className="divide-y divide-ink/10 border-y border-ink/10">
+            {selected.map(({ job }) => (
+              <JobRow
+                key={job.id}
+                job={job}
+                startsOpen={selected.length === 1}
+                applied={job.applied || applied.includes(job.id)}
+                onApplied={() => onApplied(job.id)}
+              />
+            ))}
+          </ul>
         ) : (
-          <p className="text-base text-ink-soft">{data.jobs.length > 0 ? copy.tapDot : jobsCopy.empty}</p>
+          <p className="text-center text-base text-ink-soft">{jobs.length > 0 ? copy.tapDot : jobsCopy.empty}</p>
         )}
       </div>
     </>

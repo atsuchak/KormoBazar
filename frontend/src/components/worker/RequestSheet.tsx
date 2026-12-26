@@ -1,30 +1,31 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
-import { TradeIcon } from "@/components/worker/icons";
+import { TimeLeft } from "@/components/customer/SearchClock";
+import { Icon, TradeIcon } from "@/components/worker/icons";
 import { useSecondsUntil, useWorker } from "@/components/worker/WorkerProvider";
 import { workerContent } from "@/data/workerContent";
 import { answerWorkRequest, ApiError, type IncomingRequest } from "@/lib/api";
-import { categoryName, formatDistance, formatMoney, formatNumber, formatWhen } from "@/lib/format";
+import { categoryName, formatDistance, formatMoney, formatWhen } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 import { ring } from "@/lib/ring";
 
-const STRIPES = 12;
 const RING_EVERY_MS = 3000;
 
-/** Full screen work request. The awning rolls up stripe by stripe as the time runs out. */
+/** Full screen work request. The tape gets shorter as the time runs out. */
 export function RequestSheet({ request, receivedAt }: { request: IncomingRequest; receivedAt: number }) {
   const [lang] = useLanguage();
   const copy = workerContent[lang].request;
   const { run, busy, refresh, setNotice } = useWorker();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const seconds = useSecondsUntil(receivedAt + request.secondsLeft * 1000);
-  const timeUp = seconds === 0;
-  const stripesLeft = Math.ceil((seconds / request.windowSeconds) * STRIPES);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const deadline = receivedAt + request.secondsLeft * 1000;
+  const timeUp = useSecondsUntil(deadline) === 0;
 
   useEffect(() => {
     dialogRef.current?.showModal();
+    // Otherwise the browser picks the part that scrolls.
+    acceptRef.current?.focus();
     ring();
     const timer = setInterval(ring, RING_EVERY_MS);
     return () => clearInterval(timer);
@@ -48,53 +49,52 @@ export function RequestSheet({ request, receivedAt }: { request: IncomingRequest
       ref={dialogRef}
       aria-labelledby="request-title"
       onCancel={(e) => e.preventDefault()}
-      className="m-0 h-dvh max-h-none w-full max-w-none bg-canvas text-ink md:m-auto md:h-auto md:max-w-md md:overflow-hidden md:rounded-2xl"
+      className="on-lagoon m-0 h-dvh max-h-none w-full max-w-none"
     >
-      <div className="flex min-h-full flex-col">
-        <div className="bg-[#006045] pb-5 text-center text-white">
-          <svg viewBox="0 0 360 72" aria-hidden="true" className="block w-full">
-            {Array.from({ length: STRIPES }, (_, i) => (
-              <path
-                key={i}
-                d={`M${i * 30} 0H${i * 30 + 30}V52A15 15 0 0 1 ${i * 30} 52Z`}
-                fill={i % 2 ? "#ffffff" : "#fbbf24"}
-                className="transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-                style={{ transform: i < stripesLeft ? "none" : "scaleY(0.12)" }}
-              />
-            ))}
-          </svg>
-          <p role="timer" className="mt-4 text-2xl font-semibold leading-8 tabular-nums">
-            {timeUp ? copy.timeUp : `${formatNumber(seconds, lang)} ${copy.seconds}`}
-          </p>
-        </div>
+      {/* Only the middle scrolls, so a long note never pushes the answer off the screen. */}
+      <div className="mx-auto flex h-full max-w-lg flex-col px-5 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+        <TimeLeft label={timeUp ? copy.timeUp : copy.title} deadline={deadline} total={request.windowSeconds} />
 
-        <div className="flex flex-1 flex-col justify-center px-5 py-6">
-          <p className="text-base text-ink-soft">{copy.title}</p>
-          <h2 id="request-title" className="mt-1 flex items-center gap-3 text-[28px] font-semibold leading-10">
-            <TradeIcon trade={request.category.icon} className="h-9 w-9 text-emerald-700" />
-            {categoryName(request.category, lang)}
-          </h2>
-          <p className="mt-4 text-5xl font-semibold leading-14 tabular-nums">{formatMoney(request.offerAmount, lang)}</p>
-          <div className="mt-6 divide-y divide-ink/10 border-y border-ink/10 text-lg leading-7">
-            <p className="flex justify-between gap-4 py-3">
-              <span className="min-w-0 break-words">{request.area}</span>
-              <span className="shrink-0 font-semibold tabular-nums">
-                {formatDistance(request.distanceKm, lang)} {copy.away}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3">
+          <div className="my-auto">
+            <p className="text-[clamp(48px,9dvh,72px)] font-semibold leading-[1.2] tabular-nums">{formatMoney(request.offerAmount, lang)}</p>
+            <h2 id="request-title" className="mt-2 flex items-center gap-3 text-[26px] font-semibold leading-9">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[18px] bg-white text-lagoon-deep">
+                <TradeIcon trade={request.category.icon} className="h-7 w-7" />
               </span>
-            </p>
-            <p className="py-3">{formatWhen(request.startAt, request.endAt, lang)}</p>
-            {request.note && <p className="py-3 text-ink-soft break-words">{request.note}</p>}
+              {categoryName(request.category, lang)}
+            </h2>
+            <div className="mt-3 divide-y divide-white/25 border-y border-white/25 text-lg leading-7">
+              <p className="flex justify-between gap-4 py-3">
+                <span className="min-w-0 break-words">{request.area}</span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {formatDistance(request.distanceKm, lang)} {copy.away}
+                </span>
+              </p>
+              <p className="py-3">{formatWhen(request.startAt, request.endAt, lang)}</p>
+              {request.note && <p className="py-3 text-ink-soft break-words">{request.note}</p>}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 px-5 pb-6">
-          <button type="button" disabled={busy || timeUp} onClick={() => void answer("accept")} className={`${PRIMARY_BUTTON} h-16 text-xl`}>
-            {copy.accept}
-          </button>
-          <button type="button" disabled={busy || timeUp} onClick={() => void answer("decline")} className={SECONDARY_BUTTON}>
-            {copy.decline}
-          </button>
-        </div>
+        <button
+          ref={acceptRef}
+          type="button"
+          disabled={busy || timeUp}
+          onClick={() => void answer("accept")}
+          className="flex h-[clamp(4.5rem,18dvh,9rem)] w-full shrink-0 items-center justify-center gap-3 rounded-[28px] rounded-tr-[72px] bg-action px-5 text-[26px] font-semibold text-on-action transition-colors hover:bg-action-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <Icon name="check" className="h-8 w-8" />
+          {copy.accept}
+        </button>
+        <button
+          type="button"
+          disabled={busy || timeUp}
+          onClick={() => void answer("decline")}
+          className="mx-auto mt-2 flex h-12 shrink-0 items-center rounded-lg px-6 text-lg font-medium underline decoration-white/50 underline-offset-4 transition-colors hover:decoration-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60"
+        >
+          {copy.decline}
+        </button>
       </div>
     </dialog>
   );

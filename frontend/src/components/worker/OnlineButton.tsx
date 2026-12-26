@@ -9,8 +9,8 @@ import { ApiError, setWorkerPresence } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
 import { getPoint } from "@/lib/location";
 
-/** The raised middle button of the navigation. Color and text show the current state, a tap changes it. */
-export function OnlineButton() {
+/** Says the current state, a tap changes it. Stands in the middle of the phone bar, or is `wide` in the sidebar. */
+export function OnlineButton({ wide }: { wide?: boolean }) {
   const [lang] = useLanguage();
   const copy = workerContent[lang].home;
   const router = useRouter();
@@ -18,7 +18,7 @@ export function OnlineButton() {
   const [locating, setLocating] = useState(false);
   const online = home?.online ?? false;
 
-  const status = locating ? copy.wait : online ? copy.statusOnline : copy.statusOffline;
+  const status = locating || !home ? copy.wait : online ? copy.statusOnline : copy.statusOffline;
 
   const goOnline = async () => {
     if (!home?.ready) {
@@ -47,15 +47,15 @@ export function OnlineButton() {
       disabled={!home || busy || locating}
       aria-label={`${status}. ${online ? copy.goOffline : copy.goOnline}`}
       onClick={() => void (online ? goOffline() : goOnline())}
-      className="group flex h-16 w-full flex-col items-center justify-end gap-1 pb-2 text-[13px] font-semibold leading-4 text-ink outline-none md:h-auto md:py-2"
+      className={`flex shrink-0 items-center justify-center font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        wide
+          ? "h-14 w-full gap-2 rounded-[18px] bg-action text-base text-on-action hover:bg-action-press focus-visible:outline-emerald-700"
+          : `h-18 w-18 flex-col gap-1 rounded-full text-[12px] leading-4 shadow-lg shadow-ink/20 focus-visible:outline-emerald-700 ${
+              online ? "bg-white text-lagoon-deep" : "bg-clay text-white hover:bg-clay-deep"
+            }`
+      } ${locating || busy ? "opacity-60" : ""}`}
     >
-      <span
-        className={`-mt-9 flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white text-white shadow-md transition-colors group-focus-visible:outline-2 group-focus-visible:outline-emerald-700 md:mt-0 ${
-          online ? "bg-emerald-700 group-hover:bg-emerald-800" : "bg-orange-600 group-hover:bg-orange-700"
-        } ${locating || busy ? "opacity-60" : ""}`}
-      >
-        <Icon name="power" className="h-7 w-7" />
-      </span>
+      <Icon name="power" className={wide ? "h-6 w-6" : "h-7 w-7"} />
       {status}
     </button>
   );
