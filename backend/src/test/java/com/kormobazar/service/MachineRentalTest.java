@@ -312,6 +312,7 @@ class MachineRentalTest {
         chatService.send(renter, chat, "When can I come?");
         assertEquals("Test drill", chatService.getChats(owner).getFirst().machineName());
         assertEquals(chat, chatService.getChats(owner).getFirst().id());
+        assertTrue(asked.startAt().isEqual(chatService.getChats(owner).getFirst().startAt()));
         assertEquals(1, chatService.getChats(owner).getFirst().unread());
         assertEquals(0, chatService.markRead(owner, chat).getFirst().unread());
         assertEquals("When can I come?", chatService.getMessages(owner, chat, null).items().getFirst().body());

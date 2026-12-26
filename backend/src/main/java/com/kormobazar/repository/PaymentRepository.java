@@ -88,6 +88,20 @@ public class PaymentRepository {
                 """, PAYMENT, requestId).stream().findFirst();
     }
 
+    /**
+     * The advance of several days counts for the last one that is still to be done. Gives it to that day,
+     * or returns false when this is a single day or no other is left. Lock the group first.
+     */
+    public boolean moveToLastDay(Long requestId) {
+        return jdbcTemplate.update("""
+                UPDATE advance_payments a SET request_id = last.id
+                FROM (SELECT o.id FROM work_requests o JOIN work_requests r ON r.group_id = o.group_id
+                      WHERE r.id = ? AND o.status = 'CONFIRMED'
+                      ORDER BY o.start_at DESC LIMIT 1) last
+                WHERE a.request_id = ? AND a.status = 'PAID'
+                """, requestId, requestId) > 0;
+    }
+
     public Optional<Payment> findPaidDeposit(Long rentalId) {
         return jdbcTemplate.query("SELECT * FROM advance_payments WHERE rental_id = ? AND status = 'PAID'", PAYMENT, rentalId)
                 .stream().findFirst();

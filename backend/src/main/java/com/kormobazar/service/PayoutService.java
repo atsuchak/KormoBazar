@@ -10,6 +10,7 @@ import com.kormobazar.repository.PaymentRepository.Shares;
 import com.kormobazar.repository.PayoutRepository;
 import com.kormobazar.repository.PayoutRepository.Payout;
 import com.kormobazar.repository.RentalRepository.Changed;
+import com.kormobazar.repository.WorkRequestRepository;
 import com.kormobazar.repository.WorkRequestRepository.Booking;
 import java.math.BigDecimal;
 import org.springframework.stereotype.Service;
@@ -24,23 +25,33 @@ public class PayoutService {
 
     private final PaymentRepository paymentRepository;
     private final PayoutRepository payoutRepository;
+    private final WorkRequestRepository workRequestRepository;
     private final NotificationService notifications;
     private final RentalProperties rentalTerms;
 
     public PayoutService(
             PaymentRepository paymentRepository,
             PayoutRepository payoutRepository,
+            WorkRequestRepository workRequestRepository,
             NotificationService notifications,
             RentalProperties rentalTerms
     ) {
         this.paymentRepository = paymentRepository;
         this.payoutRepository = payoutRepository;
+        this.workRequestRepository = workRequestRepository;
         this.notifications = notifications;
         this.rentalTerms = rentalTerms;
     }
 
-    /** A customer who cancels gets a part back, and the worker gets a part. When the worker cancels or does not come, all of it goes back. */
+    /**
+     * A customer who cancels gets a part back, and the worker gets a part. When the worker cancels or does not come,
+     * all of it goes back. Nothing is paid while other days of the same advance are left, it stays with them.
+     */
     void splitAdvance(Booking booking, boolean byCustomer) {
+        workRequestRepository.lockGroup(booking.id());
+        if (paymentRepository.moveToLastDay(booking.id())) {
+            return;
+        }
         paymentRepository.findPaid(booking.id()).ifPresent(payment -> {
             if (byCustomer) {
                 Shares shares = paymentRepository.findShares(booking.id());

@@ -180,6 +180,10 @@ class CaseTest {
         // Customers cannot see job posts, a paused gig is not public, and customers have no public profile.
         Long job = job(user(UserRole.CUSTOMER));
         assertStatus(HttpStatus.NOT_FOUND, () -> report(customer, ReportTarget.JOB_POST, job));
+        // Only who applied can report a job post.
+        assertStatus(HttpStatus.NOT_FOUND, () -> report(worker, ReportTarget.JOB_POST, job));
+        jdbc.update("INSERT INTO job_applications (job_post_id, worker_id) VALUES (?, ?)", job, worker);
+        report(worker, ReportTarget.JOB_POST, job);
         Long paused = workerService.createGig(worker, gig(false)).id();
         assertStatus(HttpStatus.NOT_FOUND, () -> report(customer, ReportTarget.GIG, paused));
         assertStatus(HttpStatus.NOT_FOUND, () -> report(worker, ReportTarget.USER, customer));
@@ -308,6 +312,16 @@ class CaseTest {
         assertFalse(isGigListed(gig));
         contentService.show(admin, ContentKind.GIG, gig, "Fine now");
         assertTrue(isGigListed(gig));
+    }
+
+    @Test
+    void openPostShowsThePhotoOfItsCustomer() {
+        jdbc.update("UPDATE users SET profile_image_url = ? WHERE id = ?", PHOTO, customer);
+        Long job = job(customer);
+        assertEquals(PHOTO, workerService.getJobs(worker, null, false, 0).items().stream()
+                .filter(item -> item.id().equals(job)).findFirst().orElseThrow().customerImageUrl());
+        assertEquals(PHOTO, workerService.getJobMap(worker, LAT, LNG).jobs().stream()
+                .filter(item -> item.job().id().equals(job)).findFirst().orElseThrow().job().customerImageUrl());
     }
 
     @Test

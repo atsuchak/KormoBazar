@@ -29,6 +29,45 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class WorkerRepository {
 
+    /** Application a ended because the worker cancelled the booking, so the worker may apply again. A no-show may not. */
+    private static final String WITHDRAWN = """
+            (a.status = 'REJECTED' AND EXISTS (
+                SELECT 1 FROM work_requests b JOIN work_request_history h ON h.request_id = b.id
+                WHERE b.job_post_id = a.job_post_id AND b.assigned_worker_id = a.worker_id
+                  AND h.to_status = 'CANCELLED' AND h.actor_id = a.worker_id AND h.created_at >= a.created_at
+                  AND h.cancel_reason IS DISTINCT FROM '%s'))
+            """.formatted(WorkRequestRepository.ADMIN_DISPUTE);
+
+    /** The booking of application a was cancelled by someone else since the worker applied. */
+    private static final String BOOKING_LOST = "(NOT " + WITHDRAWN + """
+             AND a.status = 'REJECTED' AND EXISTS (
+                SELECT 1 FROM work_requests b JOIN work_request_history h ON h.request_id = b.id
+                WHERE b.job_post_id = a.job_post_id AND b.assigned_worker_id = a.worker_id
+                  AND h.to_status = 'CANCELLED' AND h.created_at >= a.created_at))
+            """;
+
+    /**
+     * A cancelled booking that the worker sees as past work. Not one that was never paid, since the worker did not
+     * hear of it, and not one that is still shown as a withdrawn application.
+     */
+    private static final String CANCELLED_WORK = """
+            (r.status = 'CANCELLED'
+             AND NOT (r.auto_accepted AND EXISTS (SELECT 1 FROM work_request_history h WHERE h.request_id = r.id
+                                                  AND h.from_status = 'AWAITING_PAYMENT' AND h.to_status = 'CANCELLED'))
+             AND NOT EXISTS (SELECT 1 FROM job_applications a
+                             WHERE a.job_post_id = r.job_post_id AND a.worker_id = r.assigned_worker_id AND """
+            + WITHDRAWN + "))";
+
+    /** Post j takes workers now. */
+    private static final String POST_OPEN =
+            "(j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL)";
+
+    /** The worker, given as an SQL expression, has an application for post j that meets the condition. */
+    private static String hasApplication(String worker, String condition) {
+        return "EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = " + worker
+                + " AND " + condition + ")";
+    }
+
     private static final String WORK_ITEM_SQL = """
             SELECT r.id, r.status, r.note, r.offer_amount, r.job_area, r.start_at, r.end_at,
                    c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
@@ -44,15 +83,16 @@ public class WorkerRepository {
                    (""" + WorkRequestRepository.HELP.formatted("worker") + """
                    ) AS help,
                    ST_Y(r.job_location::geometry) AS job_lat, ST_X(r.job_location::geometry) AS job_lng,
-                   """ + WorkRequestRepository.BILL_COLUMNS + "\n" + """
+                   (SELECT p.title FROM job_posts p WHERE p.id = r.job_post_id) AS job_title,
+                   """ + WorkRequestRepository.CANCELLED_BY + ",\n" + WorkRequestRepository.BILL_COLUMNS + "\n" + """
             FROM work_requests r
             JOIN categories c ON c.id = r.category_id
             JOIN users u ON u.id = r.customer_id
             WHERE r.assigned_worker_id = ?
               AND (r.status IN ('CONFIRMED', 'COMPLETED')
                 OR (r.status = 'REQUESTED' AND r.search_expires_at > NOW())
-                OR (r.status IN ('HELD', 'AWAITING_PAYMENT') AND r.hold_expires_at > NOW()))
-            """;
+                OR (r.status IN ('HELD', 'AWAITING_PAYMENT') AND r.hold_expires_at > NOW())
+                OR """ + CANCELLED_WORK + ")\n";
 
     private static final RowMapper<JobItem> JOB_ITEM = (rs, rowNum) -> new JobItem(
             rs.getLong("id"),
@@ -65,7 +105,9 @@ public class WorkerRepository {
             rs.getObject("distance_km", Double.class),
             time(rs, "start_at"),
             time(rs, "end_at"),
-            rs.getBoolean("applied")
+            rs.getBoolean("applied"),
+            rs.getString("customer_image_url"),
+            rs.getBoolean("withdrawn")
     );
 
     private static final String GIG_SQL = """
@@ -115,7 +157,9 @@ public class WorkerRepository {
                         rs.getDouble("job_lat"), rs.getDouble("job_lng"), matching.get().startRadiusMeters()),
                 time(rs, "work_started_at"),
                 WorkRequestRepository.bill(rs),
-                rs.getString("help")
+                rs.getString("help"),
+                rs.getString("cancelled_by"),
+                rs.getString("job_title")
         );
     }
 
@@ -186,14 +230,14 @@ public class WorkerRepository {
     /** Work waiting for the customer first, then the next confirmed work. Unanswered bookings are not work yet. */
     public Optional<WorkItem> findCurrentWork(Long workerId) {
         return jdbcTemplate.query(
-                WORK_ITEM_SQL + " AND r.status NOT IN ('REQUESTED', 'COMPLETED') AND r.end_at > NOW() ORDER BY (r.status = 'CONFIRMED'), r.start_at LIMIT 1",
+                WORK_ITEM_SQL + " AND r.status NOT IN ('REQUESTED', 'COMPLETED', 'CANCELLED') AND r.end_at > NOW() ORDER BY (r.status = 'CONFIRMED'), r.start_at LIMIT 1",
                 this::workItem, workerId
         ).stream().findFirst();
     }
 
     public List<WorkItem> findWork(Long workerId, int limit) {
         return jdbcTemplate.query(
-                WORK_ITEM_SQL + " ORDER BY (r.status = 'REQUESTED') DESC, (r.status = 'COMPLETED'), (r.status = 'CONFIRMED'), r.start_at DESC LIMIT ?",
+                WORK_ITEM_SQL + " ORDER BY (r.status = 'REQUESTED') DESC, (r.status IN ('COMPLETED', 'CANCELLED')), (r.status = 'CONFIRMED'), r.start_at DESC LIMIT ?",
                 this::workItem, workerId, limit
         );
     }
@@ -288,25 +332,32 @@ public class WorkerRepository {
         return saved;
     }
 
-    /** Upcoming open posts, the worker's own kinds of work first, then nearest. A null category means all. */
+    /**
+     * Upcoming open posts, the worker's own kinds of work first, then nearest. A null category means all.
+     *
+     * @param hideApplied only posts that the worker can apply to, also again after cancelling, the latest first. For the short list on home.
+     */
     public List<JobItem> findJobs(Long workerId, Long categoryId, boolean hideApplied, int limit, int offset) {
         return jdbcTemplate.query("""
                 SELECT j.id, j.title, j.description, j.wage, j.workers_needed - %s AS workers_needed, j.job_area,
                        j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                        ST_Distance(COALESCE(wp.live_location, u.location), j.job_location) / 1000 AS distance_km,
-                       EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = u.id) AS applied
+                       %s AS applied, %s AS withdrawn,
+                       cu.profile_image_url AS customer_image_url
                 FROM job_posts j
                 JOIN categories c ON c.id = j.category_id
+                JOIN users cu ON cu.id = j.customer_id
                 JOIN users u ON u.id = ?
                 LEFT JOIN worker_profiles wp ON wp.user_id = u.id
                 LEFT JOIN worker_skills ws ON ws.worker_id = u.id AND ws.category_id = j.category_id
-                WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL
+                WHERE %s
                   AND (?::bigint IS NULL OR c.id = ?::bigint)
-                  AND NOT (? AND EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = u.id))
-                ORDER BY (ws.worker_id IS NULL), distance_km NULLS LAST, j.start_at, j.id
+                  AND NOT (? AND %s)
+                ORDER BY (ws.worker_id IS NULL), CASE WHEN ? THEN j.id END DESC, distance_km NULLS LAST, j.start_at, j.id
                 LIMIT ? OFFSET ?
-                """.formatted(JobPostRepository.PLACES_TAKEN),
-                JOB_ITEM, workerId, categoryId, categoryId, hideApplied, limit, offset
+                """.formatted(JobPostRepository.PLACES_TAKEN, hasApplication("u.id", "NOT " + WITHDRAWN),
+                        hasApplication("u.id", WITHDRAWN), POST_OPEN, hasApplication("u.id", "NOT " + WITHDRAWN)),
+                JOB_ITEM, workerId, categoryId, categoryId, hideApplied, hideApplied, limit, offset
         );
     }
 
@@ -333,18 +384,21 @@ public class WorkerRepository {
                     SELECT j.id, j.title, j.description, j.wage, j.workers_needed - %s AS workers_needed, j.job_area,
                            j.start_at, j.end_at, c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                            ST_SnapToGrid(j.job_location::geometry, 0.005) AS shown, me.center,
-                           EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = ?) AS applied
+                           %s AS applied, %s AS withdrawn,
+                           cu.profile_image_url AS customer_image_url
                     FROM job_posts j
                     JOIN categories c ON c.id = j.category_id
+                    JOIN users cu ON cu.id = j.customer_id
                     CROSS JOIN (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS center) me
-                    WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL
+                    WHERE %s
                       AND ST_DWithin(j.job_location, me.center, ?)
                 ) near
                 ORDER BY distance_km, near.id
                 LIMIT ?
-                """.formatted(JobPostRepository.PLACES_TAKEN),
+                """.formatted(JobPostRepository.PLACES_TAKEN, hasApplication("?", "NOT " + WITHDRAWN),
+                        hasApplication("?", WITHDRAWN), POST_OPEN),
                 (rs, rowNum) -> new MapJob(JOB_ITEM.mapRow(rs, rowNum), rs.getDouble("lat"), rs.getDouble("lng")),
-                workerId, center.longitude(), center.latitude(), radiusKm * 1000, limit
+                workerId, workerId, center.longitude(), center.latitude(), radiusKm * 1000, limit
         );
     }
 
@@ -427,33 +481,46 @@ public class WorkerRepository {
                 """, Long.class, jobId).stream().findFirst();
     }
 
-    /** False when the worker had already applied. */
+    /** False when the worker had already applied. After a cancelled booking the same application starts again. */
     public boolean apply(Long workerId, Long jobId) {
         return jdbcTemplate.update(
-                "INSERT INTO job_applications (job_post_id, worker_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                jobId, workerId) == 1;
+                """
+                INSERT INTO job_applications AS a (job_post_id, worker_id) VALUES (?, ?)
+                ON CONFLICT (job_post_id, worker_id) DO UPDATE SET status = 'PENDING', created_at = NOW() WHERE %s
+                """.formatted(WITHDRAWN), jobId, workerId) == 1;
     }
 
     public List<ApplicationItem> findApplications(Long workerId, int limit) {
         return jdbcTemplate.query("""
-                SELECT a.id, a.status, j.title, j.wage, j.job_area, j.start_at, j.end_at,
+                SELECT a.id, a.job_post_id, a.status, j.title, j.description, j.wage, j.job_area, j.start_at, j.end_at,
+                       cu.profile_image_url AS customer_image_url, %s AS withdrawn, %s AS open,
+                       CASE WHEN a.status = 'ACCEPTED' OR %s THEN
+                           (SELECT MAX(r.id) FROM work_requests r
+                            WHERE r.job_post_id = j.id AND r.assigned_worker_id = a.worker_id) END AS booking_id,
                        c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon
                 FROM job_applications a
                 JOIN job_posts j ON j.id = a.job_post_id
                 JOIN categories c ON c.id = j.category_id
+                JOIN users cu ON cu.id = j.customer_id
                 WHERE a.worker_id = ?
                 ORDER BY a.created_at DESC
                 LIMIT ?
-                """,
+                """.formatted(WITHDRAWN, POST_OPEN, BOOKING_LOST),
                 (rs, rowNum) -> new ApplicationItem(
                         rs.getLong("id"),
+                        rs.getLong("job_post_id"),
                         rs.getString("status"),
                         rs.getString("title"),
+                        rs.getString("description"),
                         category(rs),
                         rs.getBigDecimal("wage"),
                         rs.getString("job_area"),
                         time(rs, "start_at"),
-                        time(rs, "end_at")
+                        time(rs, "end_at"),
+                        rs.getString("customer_image_url"),
+                        rs.getObject("booking_id", Long.class),
+                        rs.getBoolean("withdrawn"),
+                        rs.getBoolean("open")
                 ),
                 workerId, limit
         );

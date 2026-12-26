@@ -821,3 +821,22 @@ CREATE INDEX IF NOT EXISTS idx_owner_appeals_open ON owner_appeals (id) WHERE st
 -- The owner says that the machine is overdue and not back. Admins then remind the renter.
 ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS not_back_reported_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_machine_rentals_not_back ON machine_rentals (id) WHERE not_back_reported_at IS NOT NULL;
+
+-- 29. Several days with one advance (same as migrations/035_booking_days.sql)
+-- Days of one worker that were booked together and share one advance. It is the id of the first of them, and null for a single day.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS group_id BIGINT;
+CREATE INDEX IF NOT EXISTS idx_work_requests_group ON work_requests (group_id) WHERE group_id IS NOT NULL;
+
+-- 30. Visitors who want a call (same as migrations/036_contact_requests.sql)
+-- Visitors of the landing page who want a call. An admin calls them and writes down what came out of it.
+CREATE TABLE IF NOT EXISTS contact_requests (
+    id BIGSERIAL PRIMARY KEY,
+    phone VARCHAR(20) NOT NULL,
+    question VARCHAR(500),
+    called_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    called_at TIMESTAMPTZ,
+    note VARCHAR(500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_contact_requests_open ON contact_requests (id) WHERE called_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_contact_requests_created ON contact_requests (created_at);

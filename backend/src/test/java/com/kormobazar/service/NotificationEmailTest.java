@@ -16,6 +16,7 @@ import com.kormobazar.repository.WorkRequestRepository.Receipt;
 import com.kormobazar.service.NotificationService.Saved;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -80,6 +81,6 @@ class NotificationEmailTest {
         BigDecimal price = new BigDecimal("1200.00");
         BigDecimal paid = advance == null ? null : new BigDecimal(advance);
         return new Receipt(7L, "Mason", "Area", price, paid, start, start.plusHours(4), null, start.plusHours(3),
-                Bill.of(price, 30, new BigDecimal("250"), paid), CUSTOMER, "Customer", "c@test.invalid", "Worker", "w@test.invalid");
+                Bill.of(price, 30, new BigDecimal("250"), paid), CUSTOMER, "Customer", "c@test.invalid", "Worker", "w@test.invalid", List.of());
     }
 }

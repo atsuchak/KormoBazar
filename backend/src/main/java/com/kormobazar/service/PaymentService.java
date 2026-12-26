@@ -14,7 +14,7 @@ import com.kormobazar.repository.WorkRequestRepository;
 import com.kormobazar.repository.WorkRequestRepository.Booking;
 import com.kormobazar.service.SslCommerzClient.Verified;
 import java.math.BigDecimal;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -137,10 +137,10 @@ public class PaymentService {
                 && "BDT".equals(verified.currency()) && verified.amount().compareTo(open.amount()) >= 0;
         // Too late, paid twice or cancelled meanwhile: the money goes back and the slot is not touched.
         boolean rental = open.rentalId() != null;
-        Optional<Booking> booking = valid && !rental
+        List<Booking> bookings = valid && !rental
                 ? workRequestRepository.confirmPaid(open.requestId(), open.payerId())
-                : Optional.empty();
-        boolean confirmed = booking.isPresent()
+                : List.of();
+        boolean confirmed = !bookings.isEmpty()
                 || valid && rental && machineService.confirmPaid(open.rentalId(), open.payerId());
         paymentRepository.finish(confirmed ? "PAID" : valid ? "REFUNDED" : "NEEDS_REVIEW", verified);
         if (valid && !confirmed) {
@@ -153,8 +153,14 @@ public class PaymentService {
                     rental ? -open.rentalId() : open.requestId());
             return Result.REVIEW;
         }
-        booking.ifPresent(work ->
-                notifications.notify(work.workerId(), Type.BOOKING_CONFIRMED, work.area(), open.requestId()));
+        if (!rental) {
+            workRequestRepository.lockGroup(open.requestId());
+            paymentRepository.moveToLastDay(open.requestId());
+            // One message for all days, about the day that has the advance, since the email shows it.
+            Booking work = bookings.getFirst();
+            notifications.notify(work.workerId(), Type.BOOKING_CONFIRMED, work.area(),
+                    paymentRepository.findLink(verified.tranId()).orElseThrow());
+        }
         return Result.SUCCESS;
     }
 

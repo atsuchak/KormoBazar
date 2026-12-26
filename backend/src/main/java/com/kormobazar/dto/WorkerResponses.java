@@ -42,6 +42,8 @@ public final class WorkerResponses {
      * @param startedAt when the worker started, null before that
      * @param bill once one side says that the work is done, null before that
      * @param help see {@link WorkRequestResponse.Details}
+     * @param cancelledBy CUSTOMER, WORKER, NO_SHOW or ADMIN, null while it is not cancelled
+     * @param jobTitle what the customer called the work in the job post, null without a post
      */
     public record WorkItem(
             Long id,
@@ -61,7 +63,9 @@ public final class WorkerResponses {
             StartPlace startPlace,
             OffsetDateTime startedAt,
             Bill bill,
-            String help
+            String help,
+            String cancelledBy,
+            String jobTitle
     ) {}
 
     /** The start is only accepted within this distance. */
@@ -80,6 +84,10 @@ public final class WorkerResponses {
             Double distanceKm
     ) {}
 
+    /**
+     * @param customerImageUrl null without a photo. The name stays hidden until there is a booking.
+     * @param withdrawn this worker had the job and cancelled it. Applying again is possible, but it is not suggested.
+     */
     public record JobItem(
             Long id,
             String title,
@@ -91,7 +99,9 @@ public final class WorkerResponses {
             Double distanceKm,
             OffsetDateTime startAt,
             OffsetDateTime endAt,
-            boolean applied
+            boolean applied,
+            String customerImageUrl,
+            boolean withdrawn
     ) {}
 
     public record JobPage(List<JobItem> items, boolean hasMore) {}
@@ -119,15 +129,26 @@ public final class WorkerResponses {
     /** Counts for the home screen. */
     public record Overview(int upcomingWork, int pendingApplications, int activeGigs) {}
 
+    /**
+     * @param bookingId the booking of an accepted application, otherwise null
+     * @param withdrawn the worker cancelled the booking and may apply again
+     * @param open the post still takes workers
+     */
     public record ApplicationItem(
             Long id,
+            Long jobPostId,
             String status,
             String title,
+            String description,
             Category category,
             BigDecimal wage,
             String area,
             OffsetDateTime startAt,
-            OffsetDateTime endAt
+            OffsetDateTime endAt,
+            String customerImageUrl,
+            Long bookingId,
+            boolean withdrawn,
+            boolean open
     ) {}
 
     public record WorkList(List<WorkItem> requests, List<ApplicationItem> applications) {}

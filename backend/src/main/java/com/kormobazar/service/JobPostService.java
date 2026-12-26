@@ -5,6 +5,7 @@ import com.kormobazar.dto.JobResponses.Job;
 import com.kormobazar.dto.JobResponses.JobDetails;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.exception.ApiException;
+import com.kormobazar.model.User;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.JobPostRepository;
 import com.kormobazar.repository.UserRepository;
@@ -53,7 +54,10 @@ public class JobPostService {
 
     @Transactional
     public Job create(Long customerId, CreateJobRequest request) {
-        requireNotSuspended(customerId);
+        // Workers who are taken call the customer, so a post without a number is of no use to them.
+        if (requireNotSuspended(customerId).getPhone() == null) {
+            throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number first");
+        }
         if (jobPostRepository.countCreatedInLastHour(customerId) >= WorkRequestService.MAX_PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many posts. Try again later.");
         }
@@ -151,8 +155,8 @@ public class JobPostService {
         WorkRequestService.requireActive(userRepository, customerId, UserRole.CUSTOMER);
     }
 
-    private void requireNotSuspended(Long customerId) {
-        WorkRequestService.requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
+    private User requireNotSuspended(Long customerId) {
+        return WorkRequestService.requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
     }
 
     /** Nobody new can be booked while an admin has it hidden. It can still be closed. */

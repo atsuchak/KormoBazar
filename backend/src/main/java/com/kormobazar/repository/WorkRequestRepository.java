@@ -10,7 +10,10 @@ import com.kormobazar.model.UserRole;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,6 +48,15 @@ public class WorkRequestRepository {
             WHEN r.status = 'CONFIRMED' AND r.disputed_at IS NOT NULL THEN
                 (SELECT CASE WHEN d.%s_statement IS NULL THEN 'ANSWER' ELSE 'WAITING' END
                  FROM disputes d WHERE d.request_id = r.id) END""";
+
+    /** Who ended the request r: CUSTOMER, WORKER, NO_SHOW or ADMIN. */
+    static final String CANCELLED_BY = """
+            CASE WHEN r.status = 'CANCELLED' THEN
+                (SELECT CASE WHEN h.cancel_reason = 'WORKER_NO_SHOW' THEN 'NO_SHOW'
+                             WHEN h.cancel_reason = 'ADMIN_DISPUTE' THEN 'ADMIN'
+                             WHEN h.actor_id = r.customer_id THEN 'CUSTOMER'
+                             WHEN h.actor_id = r.assigned_worker_id THEN 'WORKER' END
+                 FROM work_request_history h WHERE h.request_id = r.id AND h.to_status = 'CANCELLED') END AS cancelled_by""";
 
     /** Kept as the reason of a cancellation. The customer cannot send it as an own reason. */
     static final String NO_SHOW = "WORKER_NO_SHOW";
@@ -210,6 +222,24 @@ public class WorkRequestRepository {
         ).stream().filter(Objects::nonNull).findFirst();
     }
 
+    /** These days share one advance from now on. */
+    public void setGroup(List<Long> requestIds) {
+        requestIds.forEach(id ->
+                jdbcTemplate.update("UPDATE work_requests SET group_id = ? WHERE id = ?", requestIds.getFirst(), id));
+    }
+
+    /**
+     * Until the end of the transaction nobody else can decide where the advance of these days goes. Call it after
+     * the change of the booking itself, so that every transaction locks in the same order. Does nothing for a single day.
+     * Bookings are locked with NO KEY everywhere, since giving a payment to a day has to work while that day is locked.
+     */
+    public void lockGroup(Long requestId) {
+        jdbcTemplate.query("""
+                SELECT pg_advisory_xact_lock(hashtext('work_requests.group_id'), group_id::int)
+                FROM work_requests WHERE id = ? AND group_id IS NOT NULL
+                """, rs -> {}, requestId);
+    }
+
     public void markAutoAccepted(Long requestId) {
         jdbcTemplate.update("UPDATE work_requests SET auto_accepted = TRUE WHERE id = ?", requestId);
     }
@@ -248,16 +278,14 @@ public class WorkRequestRepository {
                        (SELECT n.id FROM work_requests n WHERE n.replaces_id = r.id) AS replaced_by,
                        r.work_started_at, %s,
                        ROUND(r.offer_amount * 3600 / EXTRACT(EPOCH FROM r.end_at - r.start_at) + ?) AS extra_rate,
-                       CASE WHEN r.status = 'CANCELLED' THEN
-                           (SELECT CASE WHEN h.cancel_reason = 'WORKER_NO_SHOW' THEN 'NO_SHOW'
-                                        WHEN h.cancel_reason = 'ADMIN_DISPUTE' THEN 'ADMIN'
-                                        WHEN h.actor_id = r.customer_id THEN 'CUSTOMER'
-                                        WHEN h.actor_id = r.assigned_worker_id THEN 'WORKER' END
-                            FROM work_request_history h WHERE h.request_id = r.id AND h.to_status = 'CANCELLED') END AS cancelled_by,
+                       %s,
                        CASE WHEN r.status = 'CONFIRMED' THEN
-                           (SELECT r.advance_customer_share::numeric FROM advance_payments a WHERE a.request_id = r.id AND a.status = 'PAID')
+                           (SELECT r.advance_customer_share::numeric FROM advance_payments a WHERE a.request_id = r.id AND a.status = 'PAID'
+                               AND NOT EXISTS (SELECT 1 FROM work_requests o
+                                               WHERE o.group_id = r.group_id AND o.id <> r.id AND o.status = 'CONFIRMED'))
                        ELSE (SELECT SUM(o.amount) FROM payouts o JOIN advance_payments a ON a.id = o.payment_id
                              WHERE a.request_id = r.id AND o.user_id = r.customer_id) END AS refund,
+                       (SELECT COUNT(*) FROM work_requests o WHERE o.group_id = r.group_id AND o.status = r.status) AS shared_days,
                        ST_Y(r.job_location::geometry) AS latitude, ST_X(r.job_location::geometry) AS longitude,
                        c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon,
                        GREATEST(0, CEIL(EXTRACT(EPOCH FROM
@@ -276,7 +304,7 @@ public class WorkRequestRepository {
                 WHERE r.customer_id = ?
                 ORDER BY (r.status IN ('OPEN', 'HELD', 'AWAITING_PAYMENT', 'REQUESTED')) DESC, (r.status = 'CONFIRMED') DESC, r.id DESC
                 LIMIT ?
-                """.formatted(CAN_CANCEL, CAN_REPORT_NO_SHOW, CAN_START, HELP.formatted("customer"), BILL_COLUMNS),
+                """.formatted(CAN_CANCEL, CAN_REPORT_NO_SHOW, CAN_START, HELP.formatted("customer"), BILL_COLUMNS, CANCELLED_BY),
                 (rs, rowNum) -> new Details(
                         rs.getLong("id"),
                         rs.getString("kind"),
@@ -303,6 +331,7 @@ public class WorkRequestRepository {
                         ),
                         rs.getBoolean("auto_accepted"),
                         rs.getInt("advance_amount"),
+                        rs.getInt("shared_days"),
                         rs.getString("completion_by"),
                         rs.getBoolean("cancellable"),
                         rs.getBoolean("can_report_no_show"),
@@ -398,7 +427,7 @@ public class WorkRequestRepository {
                 FROM work_request_dispatches d
                 JOIN work_requests r ON r.id = d.request_id
                 WHERE d.id = ? AND d.worker_id = ? AND d.status = 'PENDING' AND d.expires_at > NOW() AND r.status = 'OPEN'
-                FOR UPDATE OF r
+                FOR NO KEY UPDATE OF r
                 """, Long.class, dispatchId, workerId).stream().findFirst();
     }
 
@@ -408,7 +437,7 @@ public class WorkRequestRepository {
                  FROM work_requests r
                 WHERE r.id = ? AND r.assigned_worker_id = ? AND r.kind = 'DIRECT' AND r.status = 'REQUESTED'
                   AND r.search_expires_at > NOW()
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """, BOOKING, requestId, workerId).stream().findFirst();
     }
 
@@ -469,10 +498,18 @@ public class WorkRequestRepository {
 
     /**
      * After the gateway has verified the advance. Works a moment after the countdown too, while the slot is still held.
-     * Empty when the booking is over, cancelled or already paid.
+     * One payment confirms every day that was booked together. Empty when all are over, cancelled or already paid.
      */
-    public Optional<Booking> confirmPaid(Long requestId, Long customerId) {
-        return confirm(lockOwn(requestId, customerId, "r.status = 'AWAITING_PAYMENT'"), customerId);
+    public List<Booking> confirmPaid(Long requestId, Long customerId) {
+        List<Booking> held = jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS + """
+                 FROM work_requests r
+                WHERE (r.id = ? OR r.group_id = (SELECT g.group_id FROM work_requests g WHERE g.id = ?))
+                  AND r.customer_id = ? AND r.status = 'AWAITING_PAYMENT'
+                ORDER BY r.id
+                FOR NO KEY UPDATE
+                """, BOOKING, requestId, requestId, customerId);
+        held.forEach(booking -> confirm(Optional.of(booking), customerId));
+        return held;
     }
 
     private Optional<Booking> confirm(Optional<Booking> held, Long customerId) {
@@ -509,7 +546,7 @@ public class WorkRequestRepository {
     public Optional<Booking> cancelConfirmed(Long requestId, Long userId) {
         Optional<Booking> booking = jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
                         + " FROM work_requests r WHERE r.id = ? AND ? IN (r.customer_id, r.assigned_worker_id) AND "
-                        + CAN_CANCEL + " FOR UPDATE",
+                        + CAN_CANCEL + " FOR NO KEY UPDATE",
                 BOOKING, requestId, userId).stream().findFirst();
         booking.ifPresent(found -> endConfirmed(requestId, userId));
         return booking;
@@ -573,18 +610,22 @@ public class WorkRequestRepository {
      * @param startedAt null when the worker did not press the start button
      * @param completedAt when the work was done, null until one side has said so
      * @param bill null until one side has said that the work is done
+     * @param days starts of all confirmed days that share the advance, empty for a single day
      */
     public record Receipt(
             Long requestId, String category, String area, BigDecimal price, BigDecimal advancePaid,
             OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime startedAt, OffsetDateTime completedAt, Bill bill,
-            Long customerId, String customerName, String customerEmail, String workerName, String workerEmail) {}
+            Long customerId, String customerName, String customerEmail, String workerName, String workerEmail,
+            List<OffsetDateTime> days) {}
 
     public Receipt findReceipt(Long requestId) {
         return jdbcTemplate.queryForObject("""
                 SELECT r.id, COALESCE(c.name_bn, c.name) AS category, r.job_area, r.offer_amount,
                        r.start_at, r.end_at, r.work_started_at, r.completion_submitted_at, %s,
                        u.id AS customer_id, u.full_name AS customer_name, u.email AS customer_email,
-                       w.full_name AS worker_name, w.email AS worker_email
+                       w.full_name AS worker_name, w.email AS worker_email,
+                       ARRAY(SELECT o.start_at FROM work_requests o
+                             WHERE o.group_id = r.group_id AND o.status = 'CONFIRMED' ORDER BY o.start_at) AS days
                 FROM work_requests r
                 JOIN categories c ON c.id = r.category_id
                 JOIN users u ON u.id = r.customer_id
@@ -606,7 +647,9 @@ public class WorkRequestRepository {
                         rs.getString("customer_name"),
                         rs.getString("customer_email"),
                         rs.getString("worker_name"),
-                        rs.getString("worker_email")
+                        rs.getString("worker_email"),
+                        Arrays.stream((Timestamp[]) rs.getArray("days").getArray())
+                                .map(day -> day.toInstant().atOffset(ZoneOffset.UTC)).toList()
                 ),
                 requestId);
     }
@@ -708,7 +751,7 @@ public class WorkRequestRepository {
                  FROM work_requests r
                 WHERE r.id = ? AND ? IN (r.customer_id, r.assigned_worker_id) AND r.status = 'CONFIRMED'
                   AND r.completion_submitted_by <> ? AND r.disputed_at IS NULL
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """, BOOKING, requestId, userId, userId).stream().findFirst();
         booking.ifPresent(found -> markCompleted(requestId, userId));
         return booking;
@@ -724,7 +767,7 @@ public class WorkRequestRepository {
     /** Ends the work without the other side. Empty when they have answered in the meantime. */
     public Optional<Booking> completeUnanswered(Long requestId) {
         Optional<Booking> booking = jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
-                        + " FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " AND r.id = ? FOR UPDATE",
+                        + " FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " AND r.id = ? FOR NO KEY UPDATE",
                 BOOKING, matching.get().completionReplyHours(), requestId).stream().findFirst();
         booking.ifPresent(found -> markCompleted(requestId, null));
         return booking;
@@ -742,7 +785,7 @@ public class WorkRequestRepository {
     /** Work that an admin decides about. Empty when that has happened already. */
     public Optional<Booking> lockDisputed(Long requestId) {
         return jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
-                        + " FROM work_requests r WHERE r.id = ? AND r.status = 'CONFIRMED' AND r.disputed_at IS NOT NULL FOR UPDATE",
+                        + " FROM work_requests r WHERE r.id = ? AND r.status = 'CONFIRMED' AND r.disputed_at IS NOT NULL FOR NO KEY UPDATE",
                 BOOKING, requestId).stream().findFirst();
     }
 
@@ -778,7 +821,7 @@ public class WorkRequestRepository {
 
     private Optional<Booking> lockOwn(Long requestId, Long customerId, String condition) {
         return jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
-                        + " FROM work_requests r WHERE r.id = ? AND r.customer_id = ? AND " + condition + " FOR UPDATE",
+                        + " FROM work_requests r WHERE r.id = ? AND r.customer_id = ? AND " + condition + " FOR NO KEY UPDATE",
                 BOOKING, requestId, customerId).stream().findFirst();
     }
 
@@ -804,7 +847,7 @@ public class WorkRequestRepository {
                     WHERE (status IN ('OPEN', 'REQUESTED') AND search_expires_at <= NOW())
                        OR (status IN ('HELD', 'AWAITING_PAYMENT') AND hold_expires_at <= NOW())
                     ORDER BY id
-                    FOR UPDATE
+                    FOR NO KEY UPDATE
                 ), expired AS (
                     UPDATE work_requests r SET status = 'EXPIRED'
                     FROM overdue o WHERE r.id = o.id

@@ -48,7 +48,8 @@ public class ReportRepository {
                                                              'category', c.name, 'area', j.job_area, 'startAt', j.start_at)
                     FROM (SELECT ?::bigint AS id) me JOIN users w ON w.id = me.id AND w.role = 'WORKER'
                     JOIN job_posts j ON j.id = ? JOIN categories c ON c.id = j.category_id
-                    WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL""",
+                    WHERE j.status IN ('OPEN', 'PARTIALLY_FILLED') AND j.start_at > NOW() AND j.hidden_at IS NULL
+                      AND EXISTS (SELECT 1 FROM job_applications a WHERE a.job_post_id = j.id AND a.worker_id = me.id)""",
             ReportTarget.MACHINE, """
                     SELECT m.owner_id, jsonb_build_object('title', m.name, 'text', m.description, 'category', c.name,
                         'price', COALESCE(m.daily_rate, m.hourly_rate),
