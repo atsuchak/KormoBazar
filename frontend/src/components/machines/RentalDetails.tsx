@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FormError } from "@/components/auth/Field";
 import { LEAVE, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
+import { PastChatLink } from "@/components/chat/PastChatLink";
 import {
   basePath,
   CARD,
@@ -337,6 +338,9 @@ function Details({ id, worker }: RoleProps & { id: number }) {
               )}
             </div>
           </>
+        )}
+        {(status === "COMPLETED" || status === "CANCELLED") && (
+          <PastChatLink chatId={-id} basePath={`${basePath(worker)}/messages`} className="mt-3" />
         )}
       </section>
       {status === "REQUESTED" && (

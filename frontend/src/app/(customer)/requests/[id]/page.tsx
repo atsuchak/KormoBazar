@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FormError } from "@/components/auth/Field";
 import { LEAVE, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { PastChatLink } from "@/components/chat/PastChatLink";
 import { Avatar } from "@/components/customer/Avatar";
 import { BackLink } from "@/components/customer/BackLink";
 import { Banner } from "@/components/customer/Banner";
@@ -261,6 +262,7 @@ function Details({ request, receivedAt, offline }: { request: WorkRequest; recei
                 )}
               </div>
             )}
+            {(status === "COMPLETED" || status === "CANCELLED") && <PastChatLink chatId={request.id} basePath="/messages" />}
             {noShow || (kind === "DIRECT" && byWorker) ? (
               <Link href="/marketplace?tab=labor" className={PRIMARY_BUTTON}>
                 {copy.otherWorkers}

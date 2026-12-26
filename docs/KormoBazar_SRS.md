@@ -610,6 +610,8 @@ Critical notifications must be stored so users can see them after reconnecting.
 - Messages must be associated with a booking or job.
 - Users can report abusive messages. See Section 19.7.
 - Chat access follows booking and membership permissions.
+- When the work or rental is completed or cancelled, its chat leaves the message list and nobody can write any more. Both sides can still read it from the details of that work or rental, if there are messages.
+- Each side can delete a conversation for itself, also while the work is confirmed. The other side keeps it, and so do reports and disputes. A new message brings the chat back, without the deleted messages.
 - A phone-call button may open the device's native dialer with the number prefilled. The app must not silently place a call.
 
 ## 15. Ratings and Reviews
@@ -660,7 +662,7 @@ The rules in this section are decisions of the product owner. They replace the e
 - The owner can only accept or decline. Only the renter can propose a price, and can send a new request after a decline.
 - A request does not reserve the machine. Accepting it does, and the database prevents overlapping rentals. Other requests for the same time are declined and their renters notified.
 - A request without an answer expires after 24 hours, at the latest at the start of the rental, or at the end of the first day for rent by the day (initial defaults).
-- After the deposit is paid both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
+- After the deposit is paid both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends, except that both sides can still read the messages (Section 14.4).
 
 ### 16.4 Cancellation
 

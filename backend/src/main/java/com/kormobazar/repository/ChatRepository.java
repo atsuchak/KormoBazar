@@ -29,7 +29,7 @@ public class ChatRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    /** Latest activity first. shortcut: shows the latest 100 chats, add paging when users have more. */
+    /** Latest activity first, without the ones this user deleted until someone writes again. shortcut: shows the latest 100 chats, add paging when users have more. */
     public List<Chat> findChats(Long userId) {
         return jdbcTemplate.query("""
                 WITH chats AS (
@@ -50,13 +50,16 @@ public class ChatRepository {
                        m.id AS message_id, m.sender_id = ? AS mine, m.body, m.created_at,
                        (SELECT COUNT(*) FROM chat_messages x
                         WHERE (x.request_id = t.request_id OR x.rental_id = t.rental_id)
-                          AND x.sender_id <> ? AND x.read_at IS NULL) AS unread
+                          AND x.sender_id <> ? AND x.read_at IS NULL AND x.id > COALESCE(d.up_to_message_id, 0)) AS unread
                 FROM chats t
                 JOIN categories c ON c.id = t.category_id
                 JOIN users u ON u.id = t.other_id
+                LEFT JOIN chat_deletions d ON d.user_id = ? AND d.chat_id = t.chat_id
                 LEFT JOIN LATERAL (SELECT * FROM chat_messages l
-                                   WHERE l.request_id = t.request_id OR l.rental_id = t.rental_id
+                                   WHERE (l.request_id = t.request_id OR l.rental_id = t.rental_id)
+                                     AND l.id > COALESCE(d.up_to_message_id, 0)
                                    ORDER BY l.id DESC LIMIT 1) m ON TRUE
+                WHERE d.user_id IS NULL OR m.id IS NOT NULL
                 ORDER BY COALESCE(m.created_at, t.created_at) DESC
                 LIMIT 100
                 """.formatted(RentalRepository.ACTIVE),
@@ -69,37 +72,61 @@ public class ChatRepository {
                         rs.getObject("message_id") == null ? null : MESSAGE.mapRow(rs, rowNum),
                         rs.getInt("unread")
                 ),
-                userId, userId, userId, userId, userId, userId, userId, userId
+                userId, userId, userId, userId, userId, userId, userId, userId, userId
         );
     }
 
-    /** Empty when it is not confirmed or the user is not part of it. */
-    public Optional<Long> findOtherParticipant(Long chatId, Long userId) {
-        String sql = chatId < 0
+    /** @param workerUsername null when the other side has no public worker profile
+     *  @param open whether the work or the rental still runs, so that both can write */
+    public record Participant(Long otherId, String otherName, String workerUsername, boolean open) {}
+
+    /** The other side. Empty for strangers, and for work that is not confirmed unless messages from before are left. */
+    public Optional<Participant> findParticipant(Long chatId, Long userId) {
+        String source = chatId < 0
                 ? """
-                SELECT CASE WHEN r.customer_id = ? THEN m.owner_id ELSE r.customer_id END
+                SELECT r.id, r.customer_id, m.owner_id AS provider_id, r.status IN %s AS open
                 FROM machine_rentals r JOIN machines m ON m.id = r.machine_id
-                WHERE r.id = ? AND r.status IN %s AND (r.customer_id = ? OR m.owner_id = ?)
                 """.formatted(RentalRepository.ACTIVE)
                 : """
-                SELECT CASE WHEN customer_id = ? THEN assigned_worker_id ELSE customer_id END
+                SELECT id, customer_id, assigned_worker_id AS provider_id, status = 'CONFIRMED' AS open
                 FROM work_requests
-                WHERE id = ? AND status = 'CONFIRMED' AND (customer_id = ? OR assigned_worker_id = ?)
                 """;
-        return jdbcTemplate.queryForList(sql, Long.class, userId, Math.abs(chatId), userId, userId).stream().findFirst();
+        return jdbcTemplate.query("""
+                SELECT u.id, u.full_name, c.open,
+                       CASE WHEN u.role = 'WORKER' AND u.is_active AND u.suspended_at IS NULL
+                                 AND EXISTS (SELECT 1 FROM worker_skills s WHERE s.worker_id = u.id)
+                            THEN u.username END AS worker_username
+                FROM (%s) c
+                JOIN users u ON u.id = CASE WHEN c.customer_id = ? THEN c.provider_id ELSE c.customer_id END
+                WHERE c.id = ? AND (c.customer_id = ? OR c.provider_id = ?)
+                  AND (c.open OR EXISTS (SELECT 1 FROM chat_messages x WHERE x.%s = c.id))
+                """.formatted(source, column(chatId)),
+                (rs, rowNum) -> new Participant(rs.getLong("id"), rs.getString("full_name"),
+                        rs.getString("worker_username"), rs.getBoolean("open")),
+                userId, Math.abs(chatId), userId, userId).stream().findFirst();
     }
 
     static String column(Long chatId) {
         return chatId < 0 ? "rental_id" : "request_id";
     }
 
-    /** Newest first, older than {@code beforeId}. */
+    /** Newest first, older than {@code beforeId}. Leaves out what this user deleted. */
     public List<Message> findMessages(Long chatId, Long userId, long beforeId, int limit) {
         return jdbcTemplate.query("""
                 SELECT id AS message_id, sender_id = ? AS mine, body, created_at
                 FROM chat_messages WHERE %s = ? AND id < ?
+                  AND id > COALESCE((SELECT up_to_message_id FROM chat_deletions WHERE user_id = ? AND chat_id = ?), 0)
                 ORDER BY id DESC LIMIT ?
-                """.formatted(column(chatId)), MESSAGE, userId, Math.abs(chatId), beforeId, limit);
+                """.formatted(column(chatId)), MESSAGE, userId, Math.abs(chatId), beforeId, userId, chatId, limit);
+    }
+
+    /** Only for this user. The messages stay for the other side and for reports. */
+    public void delete(Long chatId, Long userId) {
+        jdbcTemplate.update("""
+                INSERT INTO chat_deletions (user_id, chat_id, up_to_message_id)
+                SELECT ?, ?, COALESCE(MAX(id), 0) FROM chat_messages WHERE %s = ?
+                ON CONFLICT (user_id, chat_id) DO UPDATE SET up_to_message_id = EXCLUDED.up_to_message_id
+                """.formatted(column(chatId)), userId, chatId, Math.abs(chatId));
     }
 
     public int countSentInLastMinute(Long userId) {

@@ -1250,6 +1250,13 @@ class WorkRequestFlowTest {
         List<Message> seen = chatService.getMessages(customer, chat, null).items();
         assertEquals(List.of("Hello", "I am coming"), seen.stream().map(Message::body).toList());
         assertEquals(false, seen.getFirst().mine());
+        // Only the worker has a public profile, and not while suspended.
+        String profile = chatService.getMessages(customer, chat, null).workerUsername();
+        assertEquals(worker, marketplaceService.getWorkerProfile(profile).workerId());
+        assertNull(chatService.getMessages(worker, chat, null).workerUsername());
+        jdbc.update("UPDATE users SET suspended_at = NOW() WHERE id = ?", worker);
+        assertNull(chatService.getMessages(customer, chat, null).workerUsername());
+        jdbc.update("UPDATE users SET suspended_at = NULL WHERE id = ?", worker);
         assertEquals(1, chatService.getMessages(customer, chat, seen.getLast().id()).items().size());
         assertEquals(0, chatService.markRead(customer, chat).getFirst().unread());
 
@@ -1258,6 +1265,48 @@ class WorkRequestFlowTest {
         assertNoChat(() -> chatService.send(stranger, chat, "Hello"));
         assertNoChat(() -> chatService.markRead(stranger, chat));
         assertEquals(0, chatService.getChats(stranger).size());
+    }
+
+    @Test
+    void aDeletedChatIsGoneOnlyForOneSideUntilSomeoneWritesAgain() {
+        Long worker = worker(mason, 10);
+        Long id = paidBooking(worker);
+        // Also without any message.
+        assertEquals(0, chatService.delete(customer, id).size());
+        chatService.send(worker, id, "Hello");
+        assertEquals(1, chatService.getChats(customer).getFirst().unread());
+
+        assertEquals(0, chatService.delete(customer, id).size());
+        assertEquals(0, chatService.getMessages(customer, id, null).items().size());
+        assertEquals("Hello", chatService.getChats(worker).getFirst().lastMessage().body());
+        assertEquals(1, chatService.getMessages(worker, id, null).items().size());
+
+        chatService.send(worker, id, "Are you there?");
+        assertEquals(1, chatService.getChats(customer).getFirst().unread());
+        assertEquals(List.of("Are you there?"),
+                chatService.getMessages(customer, id, null).items().stream().map(Message::body).toList());
+        assertNoChat(() -> chatService.delete(user(UserRole.CUSTOMER), id));
+    }
+
+    @Test
+    void messagesOfFinishedAndCancelledWorkCanOnlyBeRead() {
+        Long worker = worker(mason, 10);
+        Long id = paidBooking(worker);
+        chatService.send(customer, id, "Hello");
+        assertEquals(true, chatService.getMessages(worker, id, null).open());
+        for (String end : List.of("COMPLETED", "CANCELLED")) {
+            jdbc.update("UPDATE work_requests SET status = ? WHERE id = ?", end, id);
+
+            for (Long side : List.of(customer, worker)) {
+                assertEquals(0, chatService.getChats(side).size());
+                var page = chatService.getMessages(side, id, null);
+                assertEquals("Hello", page.items().getFirst().body());
+                assertEquals(false, page.open());
+                assertNotNull(page.otherName());
+                assertStatus(HttpStatus.CONFLICT, () -> chatService.send(side, id, "Again"));
+            }
+            assertNoChat(() -> chatService.getMessages(user(UserRole.CUSTOMER), id, null));
+        }
     }
 
     @Test

@@ -19,8 +19,10 @@ public final class ChatResponses {
     /** @param mine whether the receiver of this payload wrote the message */
     public record Message(Long id, boolean mine, String body, OffsetDateTime createdAt) {}
 
-    /** Oldest first. */
-    public record MessagePage(List<Message> items, boolean hasMore) {}
+    /** Oldest first.
+     *  @param workerUsername the public profile of the other side, null for customers and hidden workers
+     *  @param open false once the work or the rental is over, then the messages can only be read */
+    public record MessagePage(List<Message> items, boolean hasMore, String otherName, String workerUsername, boolean open) {}
 
     /** Sent over the WebSocket. */
     public record MessageEvent(String type, Long chatId, Message message) {}

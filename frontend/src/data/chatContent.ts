@@ -2,6 +2,15 @@ import type { Language } from "@/data/landingContent";
 
 const bn = {
   title: "মেসেজ",
+  menu: "মেনু",
+  delete: "কথোপকথন মুছুন",
+  deleteAsk: (name: string) => `${name} এর সাথে কথোপকথন মুছবেন?`,
+  deleteNote: "শুধু আপনার কাছ থেকে মুছে যাবে, আর ফেরত আনা যাবে না। নতুন মেসেজ এলে আবার এখানে দেখবেন।",
+  deleteYes: "মুছুন",
+  deleteNo: "না, থাকুক",
+  deleteFailed: "মোছা যায়নি। আবার চেষ্টা করুন।",
+  past: "আগের মেসেজ পড়ুন",
+  closed: "এটা শেষ বা বাতিল হয়ে গেছে। মেসেজ শুধু পড়া যাবে।",
   empty: "এখনও কোনো মেসেজ নেই",
   emptyNote: "কাজ বা ভাড়া পাকা হলে এখানে কথা বলতে পারবেন",
   start: "মেসেজ লিখুন",
@@ -22,6 +31,15 @@ const bn = {
 
 const en: typeof bn = {
   title: "Messages",
+  menu: "Menu",
+  delete: "Delete conversation",
+  deleteAsk: (name) => `Delete the conversation with ${name}?`,
+  deleteNote: "It is only deleted for you, and you cannot get it back. A new message shows it here again.",
+  deleteYes: "Delete",
+  deleteNo: "No, keep it",
+  deleteFailed: "Not deleted. Try again.",
+  past: "Read past messages",
+  closed: "This is finished or cancelled. Messages can only be read.",
   empty: "No messages yet",
   emptyNote: "You can talk here once work or a rental is confirmed",
   start: "Write a message",
