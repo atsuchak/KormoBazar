@@ -840,3 +840,13 @@ CREATE TABLE IF NOT EXISTS contact_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_contact_requests_open ON contact_requests (id) WHERE called_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_contact_requests_created ON contact_requests (created_at);
+
+-- 31. Chats a user deleted (same as migrations/037_chat_deletions.sql)
+-- A user removed a chat from their own side, up to this message. The other side and the admins keep it.
+-- chat_id is a work request, or a rental with a minus, so it has no foreign key.
+CREATE TABLE IF NOT EXISTS chat_deletions (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chat_id BIGINT NOT NULL,
+    up_to_message_id BIGINT NOT NULL,
+    PRIMARY KEY (user_id, chat_id)
+);

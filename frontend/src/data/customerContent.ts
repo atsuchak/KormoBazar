@@ -103,6 +103,10 @@ const bn = {
   },
   jobs: {
     title: "কাজের পোস্ট",
+    tab: "আমার পোস্ট",
+    add: "নতুন পোস্ট",
+    none: "এখন কোনো পোস্ট চালু নেই",
+    noneNote: "কাজের পোস্ট দিলে কর্মীরা নিজেরাই আবেদন করবেন",
     open: "আবেদন চলছে",
     filled: "সব কর্মী পাওয়া গেছে",
     cancelled: "পোস্ট বন্ধ",
@@ -151,12 +155,12 @@ const bn = {
     legend: (name: string) => `নীল গোল ${name}, অন্য গোলটি কাজের জায়গা`,
   },
   requests: {
-    bookings: "বুকিং",
+    tab: "চলমান",
     history: "আগের কাজ",
     noHistory: "আগের কোনো কাজ নেই",
     noHistoryNote: "শেষ বা বাতিল হওয়া কাজ এখানে জমা থাকবে",
     empty: "এখন কোনো কাজ চলছে না",
-    emptyNote: "কর্মী ডাকলে বা কাজের পোস্ট দিলে এখানে দেখবেন",
+    emptyNote: "কর্মী ডাকলে এখানে দেখবেন",
   },
   form: {
     // Shared by live requests, direct bookings and job posts.
@@ -437,6 +441,10 @@ const en: typeof bn = {
   },
   jobs: {
     title: "Job posts",
+    tab: "My posts",
+    add: "New post",
+    none: "No open posts now",
+    noneNote: "Post a job and workers will apply on their own",
     open: "Taking applications",
     filled: "All workers found",
     cancelled: "Post closed",
@@ -484,12 +492,12 @@ const en: typeof bn = {
     legend: (name) => `The blue dot is ${name}, the other dot is the place of work`,
   },
   requests: {
-    bookings: "Bookings",
+    tab: "Ongoing",
     history: "Past work",
     noHistory: "No past work",
     noHistoryNote: "Completed and cancelled work is kept here",
     empty: "No work is running now",
-    emptyNote: "Call a worker or post a job and follow it here",
+    emptyNote: "Call a worker and follow the work here",
   },
   form: {
     busy: "You already have a request running",

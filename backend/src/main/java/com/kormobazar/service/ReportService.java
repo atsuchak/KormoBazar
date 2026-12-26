@@ -84,8 +84,8 @@ public class ReportService {
     private Optional<Reported> findTarget(Long userId, CreateReport request) {
         Long id = request.targetId();
         if (request.target() == ReportTarget.CHAT) {
-            return chatRepository.findOtherParticipant(id, userId)
-                    .map(other -> new Reported(other, reportRepository.copyChat(id)));
+            return chatRepository.findParticipant(id, userId)
+                    .map(other -> new Reported(other.otherId(), reportRepository.copyChat(id)));
         }
         if (request.target() == ReportTarget.MACHINE) {
             machineService.get(userId, id);

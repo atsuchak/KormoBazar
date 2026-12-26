@@ -318,9 +318,15 @@ class MachineRentalTest {
         assertEquals("When can I come?", chatService.getMessages(owner, chat, null).items().getFirst().body());
         assertStatus(HttpStatus.NOT_FOUND, () -> chatService.getMessages(user(UserRole.CUSTOMER), chat, null));
         assertStatus(HttpStatus.NOT_FOUND, () -> chatService.send(renter, asked.id(), "Not a work request"));
+        assertTrue(chatService.delete(renter, chat).isEmpty());
+        assertTrue(chatService.getMessages(renter, chat, null).items().isEmpty());
+        assertEquals(1, chatService.getChats(owner).size());
         machineService.cancel(renter, asked.id(), RENTER_WHY);
         assertTrue(chatService.getChats(owner).isEmpty());
-        assertStatus(HttpStatus.NOT_FOUND, () -> chatService.send(owner, chat, "Hello"));
+        assertStatus(HttpStatus.CONFLICT, () -> chatService.send(owner, chat, "Hello"));
+        assertEquals("When can I come?", chatService.getMessages(owner, chat, null).items().getFirst().body());
+        assertEquals(false, chatService.getMessages(renter, chat, null).open());
+        assertStatus(HttpStatus.NOT_FOUND, () -> chatService.getMessages(user(UserRole.CUSTOMER), chat, null));
     }
 
     @Test
