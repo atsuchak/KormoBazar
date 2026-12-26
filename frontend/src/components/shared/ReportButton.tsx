@@ -38,7 +38,7 @@ export function ReportButton({ target, targetId, name, className = "" }: ReportB
   );
 }
 
-function ReportDialog({ target, targetId, onClose }: Pick<ReportButtonProps, "target" | "targetId"> & { onClose: () => void }) {
+export function ReportDialog({ target, targetId, onClose }: Pick<ReportButtonProps, "target" | "targetId"> & { onClose: () => void }) {
   const [lang] = useLanguage();
   const copy = caseContent[lang].report;
   const id = useId();

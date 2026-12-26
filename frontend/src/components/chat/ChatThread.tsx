@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ChatMenu } from "@/components/chat/ChatMenu";
 import { useChats } from "@/components/chat/ChatProvider";
-import { ReportButton } from "@/components/shared/ReportButton";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { chatContent } from "@/data/chatContent";
-import { ApiError, fetchMessages, markChatRead, sendMessage, type ChatMessage } from "@/lib/api";
+import { ApiError, fetchMessages, markChatRead, sendMessage, type ChatMessage, type MessagePage } from "@/lib/api";
 import { categoryName, formatMoment } from "@/lib/format";
 import { useGoBack } from "@/lib/back";
 import { useLanguage } from "@/lib/language";
@@ -19,19 +19,26 @@ function merge(old: ChatMessage[], added: ChatMessage[]): ChatMessage[] {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-export function ChatThread({ back }: { back: string }) {
-  const { id } = useParams<{ id: string }>();
-  // A new key per chat, so text and messages never carry over to another one.
-  return <Thread key={id} chatId={Number(id)} back={back} />;
+interface ChatThreadProps {
+  back: string;
+  /** The signed-in user is a worker, so the other side is a customer. */
+  worker?: boolean;
 }
 
-function Thread({ chatId, back }: { chatId: number; back: string }) {
+export function ChatThread({ back, worker }: ChatThreadProps) {
+  const { id } = useParams<{ id: string }>();
+  // A new key per chat, so text and messages never carry over to another one.
+  return <Thread key={id} chatId={Number(id)} back={back} worker={worker} />;
+}
+
+function Thread({ chatId, back, worker }: ChatThreadProps & { chatId: number }) {
   const goBack = useGoBack(back);
   const [lang] = useLanguage();
   const copy = chatContent[lang];
   const { chats, setChats, connectionLost, subscribe } = useChats();
   const chat = chats?.find((item) => item.id === chatId);
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [info, setInfo] = useState<Pick<MessagePage, "otherName" | "workerUsername" | "open"> | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
   const [error, setError] = useState<"load" | "notFound" | null>(null);
   const [text, setText] = useState("");
@@ -44,6 +51,7 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
       .then((page) => {
         // Replaces the list, since more than one page may have been missed while offline.
         setMessages(page.items);
+        setInfo(page);
         setHasOlder(page.hasMore);
         setError(null);
       })
@@ -55,6 +63,8 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
     return subscribe((event) => {
       if (!event) load();
       else if (event.type === "message" && event.chatId === chatId) setMessages((prev) => prev && merge(prev, [event.message]));
+      // The news can be that the work is over. Keeps the older messages that are already shown.
+      else if (event.type === "notification") fetchMessages(chatId).then(setInfo, () => undefined);
     });
   }, [load, subscribe, chatId]);
 
@@ -97,15 +107,21 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
       setMessages((prev) => merge(prev ?? [], [sent]));
       setText("");
     } catch (err) {
-      setSendError(err instanceof ApiError && err.status === 429 ? "tooMany" : "failed");
+      // The work ended in the meantime.
+      if (err instanceof ApiError && err.status === 409) load();
+      else setSendError(err instanceof ApiError && err.status === 429 ? "tooMany" : "failed");
     } finally {
       setSending(false);
     }
   };
 
+  // Customers have no profile page, the details of the work or the rental show who they are.
+  const details = chatId < 0 ? `/rentals/${-chatId}` : worker ? `/bookings/${chatId}` : `/requests/${chatId}`;
+  const person = info?.workerUsername && !worker ? `/marketplace/workers/${info.workerUsername}` : `${worker ? "/worker" : ""}${details}`;
+
   return (
     <div className="flex min-h-dvh flex-col md:min-h-[calc(100dvh-4rem)]">
-      <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-ink/10 bg-white py-2 pr-4">
+      <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-ink/10 bg-white py-2 pr-2">
         <Link
           href={back}
           onNavigate={(e) => {
@@ -117,11 +133,30 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
           <Icon name="next" className="h-5 w-5 rotate-180" />
           {copy.back}
         </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold leading-6">{chat?.otherName ?? copy.title}</h1>
+        <div className="relative flex min-h-12 min-w-0 flex-1 flex-col justify-center">
+          <h1 className="text-lg font-semibold leading-6">
+            {info ? (
+              <Link
+                href={person}
+                // The whole block is the target, also the line with the work.
+                className="block truncate rounded-lg transition-colors after:absolute after:inset-0 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-700"
+              >
+                {chat?.otherName ?? info.otherName}
+              </Link>
+            ) : (
+              <span className="block truncate">{chat?.otherName ?? copy.title}</span>
+            )}
+          </h1>
           {chat && <p className="truncate text-sm leading-5 text-ink-soft">{chat.machineName ?? categoryName(chat.category, lang)}</p>}
         </div>
-        {messages && messages.length > 0 && error !== "notFound" && <ReportButton target="CHAT" targetId={chatId} />}
+        {messages && error !== "notFound" && (
+          <ChatMenu
+            chatId={chatId}
+            name={chat?.otherName ?? info?.otherName ?? ""}
+            canReport={messages.length > 0}
+            onDeleted={goBack}
+          />
+        )}
       </header>
       {connectionLost && (
         <p role="status" className="bg-amber-100 px-5 py-2 text-base text-amber-950">
@@ -162,7 +197,12 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
         )}
       </div>
 
-      {messages && error !== "notFound" && (
+      {messages && error !== "notFound" && info?.open === false && (
+        <p role="status" className="sticky bottom-0 border-t border-ink/10 bg-white px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 text-center text-base leading-6 text-ink-soft">
+          {copy.closed}
+        </p>
+      )}
+      {messages && error !== "notFound" && info?.open && (
         <form
           onSubmit={send}
           className="sticky bottom-0 border-t border-ink/10 bg-white px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"

@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { TEXT_LINK } from "@/components/auth/styles";
+import { PastChatLink } from "@/components/chat/PastChatLink";
 import { Avatar } from "@/components/customer/Avatar";
 import { RatingMark } from "@/components/customer/WorkerCard";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
@@ -134,6 +135,7 @@ function Booking({ id }: { id: number }) {
             </div>
           </div>
           {work.status === "CONFIRMED" && <ContactButtons item={work} />}
+          {isWorkOver(work) && <PastChatLink chatId={work.id} basePath="/worker/messages" className="mt-3" />}
         </section>
 
         <section className="rounded-[28px] rounded-tr-[64px] bg-white p-5 shadow-sm shadow-ink/10">

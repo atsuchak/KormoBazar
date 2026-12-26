@@ -154,6 +154,7 @@ public class AccountRepository {
         jdbcTemplate.update("UPDATE payouts SET bkash_number = NULL WHERE user_id = ?", userId);
         for (String own : List.of(
                 "chat_messages WHERE sender_id = ?",
+                "chat_deletions WHERE user_id = ?",
                 "no_show_appeals WHERE user_id = ?",
                 "owner_appeals WHERE user_id = ?",
                 "reviews WHERE reviewee_id = ?",

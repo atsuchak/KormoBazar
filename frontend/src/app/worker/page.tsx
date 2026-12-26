@@ -142,7 +142,8 @@ export default function WorkerHomePage() {
           // Before the first answer, jobs could show for a moment although there is work now.
           <JobsMap map={home ? map : null} online={online} onOpen={setOpened} />
         )}
-        <header className="absolute inset-x-3 top-3 z-10 flex items-center gap-2">
+        {/* The open list of the bell has to cover the cards and the bar at the bottom. */}
+        <header className="absolute inset-x-3 top-3 z-10 flex items-center gap-2 has-aria-expanded:z-50">
           <OwnPhoto />
           <h1
             aria-live="polite"

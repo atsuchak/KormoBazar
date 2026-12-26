@@ -156,6 +156,11 @@ export function CustomerShell({ active, profile, suspensionReason, children }: C
       <header
         className={`${inChat ? "hidden" : "flex"} on-lagoon sticky top-0 z-30 h-14 items-center justify-between px-4 lg:hidden`}
       >
+        {/* Cuts one round corner into the page below. On a teal top it cannot be seen. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-full h-10 w-10 bg-[radial-gradient(circle_at_100%_100%,transparent_39.5px,var(--color-lagoon)_40px)]"
+        />
         <Link href="/dashboard" className={`rounded-lg ${FOCUS}`}>
           <BrandLogo size="sm" />
         </Link>
@@ -195,7 +200,7 @@ export function CustomerShell({ active, profile, suspensionReason, children }: C
       </main>
 
       <nav
-        className={`${inChat || inWorker || typing ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 border-t border-ink/10 bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:hidden`}
+        className={`${inChat || inWorker || typing ? "hidden" : ""} fixed inset-x-0 bottom-0 z-40 rounded-tr-[32px] border-t border-ink/10 bg-white px-1 pb-[env(safe-area-inset-bottom)] lg:hidden`}
       >
         <ul className="mx-auto flex max-w-lg">
           {PHONE_NAV.map(({ key, href, icon }) => {
@@ -209,7 +214,7 @@ export function CustomerShell({ active, profile, suspensionReason, children }: C
                     current ? "font-semibold text-lagoon" : "text-ink-soft"
                   }`}
                 >
-                  {current && <span aria-hidden="true" className="absolute inset-x-3 top-0 h-[3px] bg-lagoon" />}
+                  {current && <span aria-hidden="true" className="absolute inset-x-6 top-0 h-[3px] bg-lagoon" />}
                   <span className="relative px-3 py-0.5">
                     <Icon name={icon} />
                     {badge(key, "absolute -top-1 right-0.5")}
@@ -224,10 +229,11 @@ export function CustomerShell({ active, profile, suspensionReason, children }: C
                 <li className="min-w-0 flex-1">
                   <Link
                     href="/requests/new"
-                    className="group flex h-[72px] flex-col items-center justify-center gap-1 whitespace-nowrap text-[13px] font-semibold leading-4 outline-none"
+                    className="group relative flex h-[72px] flex-col items-center justify-end pb-2.5 whitespace-nowrap text-[13px] font-semibold leading-4 outline-none"
                   >
-                    <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-[10px] bg-action text-on-action transition-colors group-hover:bg-action-press group-focus-visible:outline-2 group-focus-visible:outline-emerald-700">
-                      <Icon name="plus" />
+                    {/* Stands over the edge of the bar, with one tight corner. */}
+                    <span className="absolute -top-6 left-1/2 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-[24px] rounded-bl-lg border-4 border-white bg-action text-on-action shadow-md shadow-ink/20 transition-colors group-hover:bg-action-press group-focus-visible:outline-2 group-focus-visible:outline-emerald-700">
+                      <Icon name="plus" className="h-7 w-7" />
                     </span>
                     {copy.nav.request}
                   </Link>

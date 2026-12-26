@@ -1378,10 +1378,21 @@ export function fetchChats(): Promise<Chat[]> {
   return requestJson<Chat[]>("/api/chats", undefined, true);
 }
 
-/** The latest messages, or the ones before `beforeId`. Oldest first. */
-export function fetchMessages(chatId: number, beforeId?: number): Promise<{ items: ChatMessage[]; hasMore: boolean }> {
+export interface MessagePage {
+  /** Oldest first. */
+  items: ChatMessage[];
+  hasMore: boolean;
+  otherName: string;
+  /** Leads to the public profile of the other side. Null for customers and hidden workers. */
+  workerUsername: string | null;
+  /** False once the work or the rental is over, then the messages can only be read. */
+  open: boolean;
+}
+
+/** The latest messages, or the ones before `beforeId`. */
+export function fetchMessages(chatId: number, beforeId?: number): Promise<MessagePage> {
   const query = beforeId ? `?before=${beforeId}` : "";
-  return requestJson<{ items: ChatMessage[]; hasMore: boolean }>(`/api/chats/${chatId}/messages${query}`, undefined, true);
+  return requestJson<MessagePage>(`/api/chats/${chatId}/messages${query}`, undefined, true);
 }
 
 export function sendMessage(chatId: number, body: string): Promise<ChatMessage> {
@@ -1389,6 +1400,11 @@ export function sendMessage(chatId: number, body: string): Promise<ChatMessage> 
     method: "POST",
     body: JSON.stringify({ body }),
   }, true);
+}
+
+/** Removes a chat from the own side only. Returns the chats that are left. */
+export function deleteChat(chatId: number): Promise<Chat[]> {
+  return requestJson<Chat[]>(`/api/chats/${chatId}`, { method: "DELETE" }, true);
 }
 
 /** Returns the chats with their new unread counts. */

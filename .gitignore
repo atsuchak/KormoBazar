@@ -19,3 +19,8 @@ Thumbs.db
 # Local AI session notes
 /summary.md
 /todo.md
+
+# Local planning docs
+/docs/admin-panel-prompts.md
+/docs/ui-redesign-plan.md
+/docs/ui-update.md

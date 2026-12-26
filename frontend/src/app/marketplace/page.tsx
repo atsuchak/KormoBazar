@@ -230,7 +230,7 @@ function Listings({ machines, allKinds, signedIn }: ListingsProps) {
             )}
           </div>
         ) : (
-          <ul className={machines ? "grid gap-3 pt-3 lg:grid-cols-2 lg:pt-0" : "grid gap-x-10 sm:grid-cols-2 xl:grid-cols-3"}>
+          <ul className={machines ? "grid grid-cols-1 gap-3 pt-3 lg:grid-cols-2 lg:pt-0" : "grid grid-cols-1 gap-x-10 sm:grid-cols-2 xl:grid-cols-3"}>
             {machines
               ? items?.map((machine) => (
                   <li key={machine.id}>
