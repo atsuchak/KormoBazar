@@ -15,9 +15,9 @@ export default function CustomerSettingsPage() {
       <div className="lg:hidden">
         <BackLink href="/more" />
       </div>
-      <h1 className="mb-4 text-[28px] font-semibold leading-10">{copy.settings}</h1>
+      <h1 className="mb-6 text-[30px] font-semibold leading-[1.3]">{copy.settings}</h1>
       <LanguageChoice />
-      <div className="mt-6 divide-y divide-ink/8 rounded-2xl border border-ink/10 bg-white px-5">
+      <div className="mt-8 divide-y divide-ink/10 border-t border-ink/10">
         <SoundToggle label={copy.sound} />
         <PushToggle />
         <MenuLink href="/help" icon="help" label={copy.help} />

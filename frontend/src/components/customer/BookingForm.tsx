@@ -4,18 +4,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Field, FormError } from "@/components/auth/Field";
-import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { CHOICE, PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { Avatar } from "@/components/customer/Avatar";
 import { BackLink } from "@/components/customer/BackLink";
 import { Calendar } from "@/components/customer/Calendar";
 import { useCustomer } from "@/components/customer/CustomerProvider";
 import { RequestSlip } from "@/components/customer/RequestSlip";
 import { LocationPickerMap } from "@/components/profile/LocationPickerMap";
-import { Icon } from "@/components/worker/icons";
+import { Dropdown } from "@/components/shared/Dropdown";
+import { TradeIcon, tradeColor } from "@/components/worker/icons";
 import { customerContent } from "@/data/customerContent";
 import type { Language } from "@/data/landingContent";
 import {
   ApiError,
   createJobPost,
+  createWorkDays,
   createWorkRequest,
   type CustomerHome,
   type Gig,
@@ -27,12 +30,14 @@ import { busyBetween, busyDays, useBusyTimes } from "@/lib/busy";
 import {
   categoryName,
   dayAfter,
+  formatDay,
   formatMoney,
   formatNumber,
   formatTime,
   formatWhen,
   hoursOf,
   lastBookingDay,
+  MAX_BOOKING_DAYS,
   toAsciiDigits,
   toDateInput,
 } from "@/lib/format";
@@ -43,6 +48,9 @@ const MAX_HOURS = 12;
 const MAX_WORKERS = 50;
 const MAX_AMOUNT = 999_999;
 const NOW = "now";
+const HEADING = "mb-3 text-[22px] font-semibold leading-8";
+/** One question of the form. */
+const PART = "border-t border-ink/10 pt-8";
 const INPUT =
   "w-full rounded-xl border border-ink/20 bg-white px-4 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700";
 
@@ -89,13 +97,13 @@ interface BookingFormProps {
   work?: number;
   /** A service of the chosen worker. */
   gigId?: number;
-  /** Opens the advance booking on this day. */
-  day?: string;
+  /** Opens the booking on these days, from the address. */
+  days?: string[];
 }
 
-type FieldName = "work" | "start" | "people" | "place" | "address" | "area" | "amount";
+type FieldName = "work" | "day" | "start" | "people" | "place" | "address" | "area" | "amount";
 
-export function BookingForm({ mode, home, worker, again, work, gigId, day: firstDay }: BookingFormProps) {
+export function BookingForm({ mode, home, worker, again, work, gigId, days: wantedDays = [] }: BookingFormProps) {
   const router = useRouter();
   const [lang] = useLanguage();
   const { form: copy, home: homeCopy, nav, calendar, worker: workerCopy } = customerContent[lang];
@@ -125,12 +133,17 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   const [note, setNote] = useState(again?.note ?? "");
   const [title, setTitle] = useState("");
   const [people, setPeople] = useState("1");
-  const [advance, setAdvance] = useState(firstDay !== undefined);
-  const [chosenDay, setChosenDay] = useState(() => {
-    if (firstDay && firstDay > today && firstDay <= last) return firstDay;
+  const [firstDays] = useState(() =>
+    [...new Set(wantedDays)]
+      .filter((value) => value >= today && value <= last && toDateInput(new Date(`${value}T00:00`)) === value)
+      .sort()
+      .slice(0, MAX_BOOKING_DAYS)
+  );
+  const [advance, setAdvance] = useState(firstDays.some((value) => value > today));
+  const [chosenDays, setChosenDays] = useState(() =>
     // A post is for today by default, unless no full hour is left.
-    return mode === "job" && hoursOf(today, openedAt).length > 0 ? today : tomorrow;
-  });
+    mode === "job" ? [hoursOf(today, openedAt).length > 0 ? today : tomorrow] : firstDays
+  );
   const [start, setStart] = useState<string | null>(null);
   const [hours, setHours] = useState(8);
   const [point, setPoint] = useState(savedPoint);
@@ -144,33 +157,44 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
 
   const offer = offers.find(({ key }) => key === offerKey);
   const category = worker ? offer?.category : home.categories.find(({ id }) => id === categoryId);
-  const day = live || (worker && !advance) ? today : chosenDay;
-  const later = day > today;
+  const days = live || (worker && !advance) ? [today] : chosenDays;
+  // The offered hours are those of the first day.
+  const day = days[0] ?? tomorrow;
+  const laterDays = days.filter((value) => value > today).length;
+  const later = laterDays > 0;
+  const several = days.length > 1;
   const advanceMoney = formatMoney(home.advanceAmount, lang);
 
-  const isTaken = (value: string) => {
-    const at = Date.parse(value === NOW ? openedAt : value);
-    return busyBetween(busy, at, at + 1).length > 0;
+  /** The same hour on every chosen day, in milliseconds. */
+  const startsAt = (value: string) => {
+    if (value === NOW) return [Date.parse(openedAt)];
+    const clock = new Date(value);
+    return days.map((date) => new Date(`${date}T00:00`).setHours(clock.getHours(), clock.getMinutes()));
   };
+  const isTaken = (value: string) => startsAt(value).some((at) => busyBetween(busy, at, at + 1).length > 0);
   // A job post needs a start in the future, everything else can start now.
-  const starts = [...(day === today && mode !== "job" ? [NOW] : []), ...hoursOf(day, openedAt)];
+  const starts = [...(day === today && !several && mode !== "job" ? [NOW] : []), ...hoursOf(day, openedAt)];
   const free = starts.filter((value) => !isTaken(value));
   const nineOClock = new Date(`${day}T09:00`).toISOString();
-  const chosenStart = start && starts.includes(start) ? start : later && free.includes(nineOClock) ? nineOClock : free[0];
+  const chosenStart = start && starts.includes(start) ? start : (later && free.find((value) => value >= nineOClock)) || free[0];
   const startAt = chosenStart === undefined || chosenStart === NOW ? openedAt : chosenStart;
   const endAt = new Date(Date.parse(startAt) + hours * HOUR_MS).toISOString();
-  const clash = busyBetween(busy, Date.parse(startAt), Date.parse(endAt)).length > 0;
-  const takenThatDay = busyBetween(busy, Date.parse(`${day}T00:00`), Date.parse(`${dayAfter(day)}T00:00`));
+  const clash = startsAt(chosenStart ?? NOW).some((at) => busyBetween(busy, at, at + hours * HOUR_MS).length > 0);
+  const takenThen = busy.filter((time) =>
+    days.some((date) => busyBetween([time], Date.parse(`${date}T00:00`), Date.parse(`${dayAfter(date)}T00:00`)).length > 0)
+  );
 
   // The backend works the listed price out again, this only shows it.
   const listed = offer && (offer.priceUnit === "HOURLY" ? Math.round(offer.price * hours * 100) / 100 : offer.price);
-  const shownAmount = amount ?? (listed === undefined ? "" : String(listed));
+  // The backend books several days only at the listed price.
+  const shownAmount = (several ? null : amount) ?? (listed === undefined ? "" : String(listed));
   const offerAmount = Number(shownAmount);
   const atListedPrice = listed !== undefined && offerAmount === listed;
   const problems: [FieldName, boolean][] = [
     ["work", !category],
-    ["start", chosenStart === undefined],
     ["people", mode === "job" && !(Number(people) >= 1 && Number(people) <= MAX_WORKERS)],
+    ["day", days.length === 0],
+    ["start", chosenStart === undefined],
     ["place", !point],
     ["address", !address.trim()],
     ["area", !area.trim()],
@@ -216,13 +240,16 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
         router.replace(`/jobs/${id}`);
         return;
       }
-      const { id } = await createWorkRequest({
+      const request = {
         ...shared,
         workerId: worker?.workerId,
         gigId: offer?.gigId,
         note: note.trim() || null,
         offerAmount,
-      });
+      };
+      const { id } = several
+        ? await createWorkDays(request, startsAt(startAt).slice(1).map((at) => new Date(at).toISOString()))
+        : await createWorkRequest(request);
       await refresh();
       // The sent form must not come up again on the way back.
       router.replace(`/requests/${id}`);
@@ -232,24 +259,33 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
       if (live && status === 409) await refresh();
       const { errors } = copy;
       const workerReasons: Record<number, string> = { 409: errors.busyWorker, 410: errors.waiting, 412: errors.tooFar };
-      setError(status === 429 ? errors.tooMany : ((worker && workerReasons[status]) ?? errors.failed));
+      setError(mode === "job" && status === 412 ? copy.postPhone : status === 429 ? errors.tooMany : ((worker && workerReasons[status]) ?? errors.failed));
       setSending(false);
     }
   };
 
   const dayField = (min: string) => (
     <div role="group" aria-label={copy.day}>
-      <p className="mb-2 text-base font-medium">{copy.day}</p>
+      <p className="text-base font-medium">{copy.day}</p>
+      {worker && <p className="mt-1 text-sm leading-5 text-ink-soft">{calendar.pick}</p>}
+      <div className="h-2" />
       <Calendar
-        value={day}
+        id="request-day"
+        value={days}
         onChange={(picked) => {
-          setChosenDay(picked);
+          setChosenDays(picked);
           setStart(null);
         }}
+        limit={worker ? MAX_BOOKING_DAYS : 1}
         min={min}
         max={last}
         busy={worker && busyDays(busy)}
       />
+      {errorOf("day") && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {errorOf("day")}
+        </p>
+      )}
     </div>
   );
 
@@ -257,75 +293,61 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   const timeFields = (
     <div className="grid gap-4 sm:grid-cols-2">
       <div>
-        <label htmlFor="request-start" className="mb-2 block text-base font-medium">
+        <label id="request-start-label" htmlFor="request-start" className="mb-2 block text-base font-medium">
           {live || day === today ? copy.start : copy.time}
         </label>
-        <select
+        <Dropdown
           id="request-start"
-          aria-invalid={startProblem ? true : undefined}
-          aria-describedby="request-start-note"
-          value={chosenStart ?? ""}
-          onChange={(e) => setStart(e.target.value)}
-          className={`${INPUT} h-13`}
-        >
-          {starts.map((value) => (
-            <option key={value} value={value} disabled={isTaken(value)}>
-              {value === NOW ? copy.now : formatTime(new Date(value), lang)}
-              {isTaken(value) && ` (${calendar.takenOption})`}
-            </option>
-          ))}
-        </select>
+          labelledBy="request-start-label request-start"
+          describedBy="request-start-note"
+          invalid={Boolean(startProblem)}
+          value={chosenStart}
+          onChange={setStart}
+          options={starts.map((value) => ({
+            value,
+            label:
+              (value === NOW ? copy.now : formatTime(new Date(value), lang)) + (isTaken(value) ? ` (${calendar.takenOption})` : ""),
+            disabled: isTaken(value),
+          }))}
+        />
         <div id="request-start-note" className="text-sm leading-5">
           {startProblem && (
             <p role="alert" className="mt-2 text-red-700">
               {startProblem}
             </p>
           )}
-          {takenThatDay.length > 0 && (
+          {takenThen.length > 0 && (
             <p className="mt-2 text-red-800">
-              {calendar.taken}: {takenThatDay.map((time) => formatWhen(time.startAt, time.endAt, lang)).join("; ")}
+              {calendar.taken}: {takenThen.map((time) => formatWhen(time.startAt, time.endAt, lang)).join("; ")}
             </p>
           )}
           {live && <p className="mt-2 text-ink-soft">{copy.todayOnly}</p>}
         </div>
       </div>
       <div>
-        <label htmlFor="request-hours" className="mb-2 block text-base font-medium">
+        <label id="request-hours-label" htmlFor="request-hours" className="mb-2 block text-base font-medium">
           {copy.hours}
         </label>
-        <select
+        <Dropdown
           id="request-hours"
-          value={hours}
-          onChange={(e) => setHours(Number(e.target.value))}
-          className={`${INPUT} h-13`}
-        >
-          {Array.from({ length: MAX_HOURS }, (_, i) => (
-            <option key={i} value={i + 1}>
-              {formatNumber(i + 1, lang)} {copy.hourUnit(i + 1)}
-            </option>
-          ))}
-        </select>
+          labelledBy="request-hours-label request-hours"
+          value={String(hours)}
+          onChange={(value) => setHours(Number(value))}
+          options={Array.from({ length: MAX_HOURS }, (_, i) => ({
+            value: String(i + 1),
+            label: `${formatNumber(i + 1, lang)} ${copy.hourUnit(i + 1)}`,
+          }))}
+        />
       </div>
-      {mode === "job" && (
-        <div>
-          <Field
-            id="request-people"
-            label={copy.people}
-            error={Number(people) > MAX_WORKERS ? copy.errors.peopleMax(formatNumber(MAX_WORKERS, lang)) : errorOf("people")}
-            inputMode="numeric"
-            value={people}
-            onChange={(value) => setPeople(toAsciiDigits(value).replace(/\D/g, ""))}
-            maxLength={4}
-          />
-        </div>
-      )}
     </div>
   );
 
   const [sendLabel, sendNote] = {
     live: [copy.send, copy.sendNote],
     job: [copy.sendPost, copy.postNote],
-    direct: !atListedPrice
+    direct: several
+      ? [copy.sendDays(formatNumber(days.length, lang)), copy.advancePayNote(formatNumber(home.holdMinutes, lang))]
+      : !atListedPrice
       ? [copy.sendOffer, copy.offerNote]
       : later
         ? [copy.sendAdvance(advanceMoney), copy.advancePayNote(formatNumber(home.holdMinutes, lang))]
@@ -333,24 +355,27 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
   }[mode];
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <form onSubmit={submit} noValidate className="mx-auto grid max-w-5xl items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-12">
       <div className="flex min-w-0 flex-col gap-8">
         <div>
           <BackLink href={worker ? `/marketplace/workers/${worker.username}` : "/requests"} />
-          <h1 className="text-[28px] font-semibold leading-10 [overflow-wrap:anywhere]">
-            {worker ? copy.bookTitle(worker.fullName) : live ? nav.request : nav.post}
-          </h1>
+          <div className="flex items-center gap-4">
+            {worker && <Avatar name={worker.fullName} src={worker.profileImageUrl} className="h-16 w-16 text-2xl" />}
+            <h1 className="min-w-0 text-[30px] font-semibold leading-[1.3] [overflow-wrap:anywhere]">
+              {worker ? copy.bookTitle(worker.fullName) : live ? nav.request : nav.post}
+            </h1>
+          </div>
           {!worker && <p className="mt-1 text-base leading-6 text-ink-soft">{live ? homeCopy.callNote : homeCopy.postNote}</p>}
         </div>
 
         <div
-          role={worker && "group"}
-          aria-labelledby={worker && "request-work-label"}
-          aria-describedby={worker && errorOf("work") && "request-work-error"}
+          role="radiogroup"
+          aria-labelledby="request-work-label"
+          aria-describedby={errorOf("work") && "request-work-error"}
         >
-          <label id="request-work-label" htmlFor={worker ? undefined : "request-work"} className="mb-2 block text-base font-medium">
+          <h2 id="request-work-label" className={HEADING}>
             {copy.work}
-          </label>
+          </h2>
           {worker ? (
             <div className="divide-y divide-ink/8 overflow-hidden rounded-xl border border-ink/20 bg-white">
               {offers.map((item, i) => (
@@ -381,23 +406,27 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
               ))}
             </div>
           ) : (
-            <select
-              id="request-work"
-              aria-invalid={errorOf("work") ? true : undefined}
-              aria-describedby={errorOf("work") && "request-work-error"}
-              value={categoryId ?? ""}
-              onChange={(e) => setCategoryId(Number(e.target.value))}
-              className={`${INPUT} h-13`}
-            >
-              <option value="" disabled>
-                {copy.chooseWork}
-              </option>
-              {home.categories.map((item) => (
-                <option key={item.id} value={item.id}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {home.categories.map((item, i) => (
+                <label
+                  key={item.id}
+                  className={`relative flex h-14 items-center gap-2.5 px-3 text-base leading-5 sm:h-24 sm:flex-col sm:justify-center sm:gap-2 sm:text-center ${CHOICE}`}
+                >
+                  <input
+                    id={i === 0 ? "request-work" : undefined}
+                    type="radio"
+                    name="work"
+                    checked={categoryId === item.id}
+                    onChange={() => setCategoryId(item.id)}
+                    className="sr-only"
+                  />
+                  <span style={{ color: tradeColor(item.icon) }}>
+                    <TradeIcon trade={item.icon} className="h-6 w-6" />
+                  </span>
                   {categoryName(item, lang)}
-                </option>
+                </label>
               ))}
-            </select>
+            </div>
           )}
           {errorOf("work") && (
             <p id="request-work-error" className="mt-2 text-sm text-red-700">
@@ -407,14 +436,25 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
         </div>
 
         {mode === "job" && (
-          <Field
-            id="request-title"
-            label={copy.title}
-            hint={copy.titleHint}
-            value={title}
-            onChange={setTitle}
-            maxLength={150}
-          />
+          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_200px] sm:gap-4">
+            <Field
+              id="request-title"
+              label={copy.title}
+              hint={copy.titleHint}
+              value={title}
+              onChange={setTitle}
+              maxLength={150}
+            />
+            <Field
+              id="request-people"
+              label={copy.people}
+              error={Number(people) > MAX_WORKERS ? copy.errors.peopleMax(formatNumber(MAX_WORKERS, lang)) : errorOf("people")}
+              inputMode="numeric"
+              value={people}
+              onChange={(value) => setPeople(toAsciiDigits(value).replace(/\D/g, ""))}
+              maxLength={4}
+            />
+          </div>
         )}
 
         <div>
@@ -432,43 +472,41 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
           />
         </div>
 
+        <section className={`${PART} flex flex-col gap-5`}>
+          <h2 className={`${HEADING} -mb-1!`}>{copy.when}</h2>
         {worker ? (
           <>
-            {!advance && timeFields}
-            <div className="rounded-2xl border border-ink/15 bg-white">
-              <button
-                type="button"
-                aria-expanded={advance}
-                onClick={() => {
-                  setAdvance(!advance);
-                  setStart(null);
-                }}
-                className="flex w-full items-center gap-3 rounded-2xl px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-emerald-700"
-              >
-                <Icon name="history" className="h-6 w-6 text-emerald-800" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-base font-medium leading-6">{copy.advanceOpen}</span>
-                  <span className="block text-sm leading-5 text-ink-soft">{copy.advanceOpenNote}</span>
-                </span>
-                <Icon
-                  name="next"
-                  className={`h-5 w-5 text-ink-soft transition-transform ${advance ? "-rotate-90" : "rotate-90"}`}
-                />
-              </button>
-              {advance && (
-                <div className="flex flex-col gap-5 border-t border-ink/8 p-4">
-                  {dayField(tomorrow)}
-                  {timeFields}
-                  <div className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">
-                    <p className="flex items-baseline justify-between gap-4 text-base font-medium leading-6">
-                      {copy.payTitle}
-                      <span className="text-xl font-semibold tabular-nums">{advanceMoney}</span>
-                    </p>
-                    <p className="mt-1 text-sm leading-5">{atListedPrice ? copy.payHow : copy.payAfter}</p>
-                  </div>
-                </div>
-              )}
+            <div role="radiogroup" aria-label={copy.when} className="grid grid-cols-2 gap-2">
+              {[false, true].map((other) => (
+                <label key={String(other)} className={`relative flex h-14 items-center justify-center px-3 text-base font-medium ${CHOICE}`}>
+                  <input
+                    type="radio"
+                    name="when"
+                    checked={advance === other}
+                    onChange={() => {
+                      setAdvance(other);
+                      setStart(null);
+                    }}
+                    className="sr-only"
+                  />
+                  {other ? copy.otherDay : copy.today}
+                </label>
+              ))}
             </div>
+            {advance && dayField(today)}
+            {timeFields}
+            {later && (
+              <div className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">
+                <p className="flex items-baseline justify-between gap-4 text-base font-medium leading-6">
+                  {copy.payTitle}
+                  <span className="text-xl font-semibold tabular-nums">{advanceMoney}</span>
+                </p>
+                <p className="mt-1 text-sm leading-5">
+                  {laterDays > 1 && `${copy.payOnce} `}
+                  {atListedPrice ? copy.payHow : copy.payAfter}
+                </p>
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -476,9 +514,11 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
             {timeFields}
           </>
         )}
+        </section>
 
-        <fieldset className="flex min-w-0 flex-col gap-4">
-          <legend id="request-place" tabIndex={-1} className="mb-2 text-base font-medium outline-none">
+        <fieldset className={`${PART} flex min-w-0 flex-col gap-4`}>
+          {/* Floats, since a legend would sit on the line above. */}
+          <legend id="request-place" tabIndex={-1} className={`${HEADING} float-left mb-0! w-full outline-none`}>
             {copy.place}
           </legend>
           <LocationPickerMap
@@ -510,17 +550,36 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
           />
         </fieldset>
 
-        <div>
-          <Field
-            id="request-amount"
-            label={copy.amount}
-            hint={!worker ? copy.amountHint : atListedPrice ? copy.listed : copy.offered}
-            error={errorOf("amount")}
-            inputMode="decimal"
-            value={shownAmount}
-            onChange={(value) => setAmount(toAsciiDigits(value))}
-            maxLength={9}
-          />
+        <div className={PART}>
+          <label htmlFor="request-amount" className={`${HEADING} block`}>
+            {several ? copy.daysAmount : copy.amount}
+          </label>
+          <div className="relative max-w-sm">
+            <span aria-hidden="true" className="absolute inset-y-0 left-4 flex items-center text-[28px] font-semibold text-ink-soft">
+              ৳
+            </span>
+            <input
+              id="request-amount"
+              inputMode="decimal"
+              value={shownAmount}
+              readOnly={several}
+              onChange={(e) => setAmount(toAsciiDigits(e.target.value))}
+              maxLength={9}
+              aria-invalid={errorOf("amount") ? true : undefined}
+              aria-describedby="request-amount-note"
+              className={`h-16 w-full scroll-mt-28 rounded-xl border bg-white pl-11 pr-4 text-[28px] font-semibold tabular-nums outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 ${
+                errorOf("amount") ? "border-red-600" : "border-ink/20"
+              }`}
+            />
+          </div>
+          <p id="request-amount-note" className={`mt-2 text-sm ${errorOf("amount") ? "text-red-700" : "text-ink-soft"}`}>
+            {errorOf("amount") ?? (!worker ? copy.amountHint : several ? copy.daysPrice : atListedPrice ? copy.listed : copy.offered)}
+          </p>
+          {several && listed !== undefined && (
+            <p className="mt-3 text-lg font-semibold tabular-nums">
+              {copy.daysTotal(formatNumber(days.length, lang), formatMoney(listed, lang), formatMoney(listed * days.length, lang))}
+            </p>
+          )}
           {listed !== undefined && !atListedPrice && (
             <button type="button" onClick={() => setAmount(null)} className={`mt-1 h-11 text-base ${TEXT_LINK}`}>
               {copy.useListed(formatMoney(listed, lang))}
@@ -538,6 +597,13 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
           place={area.trim()}
           startAt={startAt}
           endAt={endAt}
+          when={
+            days.length === 0
+              ? copy.day
+              : several
+                ? `${days.map((date) => formatDay(new Date(`${date}T00:00`), lang)).join(", ")}: ${formatTime(new Date(startAt), lang)} – ${formatTime(new Date(endAt), lang)}`
+                : undefined
+          }
           note={note.trim()}
         />
         {!home.profile.phone && (

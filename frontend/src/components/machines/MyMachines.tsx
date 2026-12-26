@@ -7,11 +7,11 @@ import { basePath, CARD, isOpenRental, MachineCard, RentalList, Screen, type Rol
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { HiddenNote } from "@/components/shared/HiddenNote";
 import { StatementForm } from "@/components/shared/StatementForm";
+import { Dock } from "@/components/worker/Dock";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { machineContent } from "@/data/machineContent";
 import { appealAgainstBlock, fetchMyMachines, fetchRentals, type MyMachines as Mine, type Rental } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 /** What the user rents out, with the requests that wait for an answer on top. */
@@ -41,21 +41,30 @@ export function MyMachines({ worker }: RoleProps) {
       </Screen>
     );
   }
-  const { machines, radiusKm, blocked } = data.mine;
+  const { machines, blocked } = data.mine;
   const open = data.rentals.filter(isOpenRental);
+  // The next handover first.
+  if (worker) open.sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const past = data.rentals.filter((rental) => !isOpenRental(rental));
-  const heading = "mb-2 text-xl font-semibold leading-8";
+  const heading = "mb-3 text-[22px] font-semibold leading-8";
+  const add = (
+    <Link href={`${base}/machines/new`} className={`${PRIMARY_BUTTON} gap-2 ${worker ? "rounded-[20px]!" : "sm:w-fit! sm:px-8!"}`}>
+      <Icon name="plus" className="h-5 w-5" />
+      {copy.add}
+    </Link>
+  );
 
   return (
     <Screen worker={worker} title={myMachines} back={`${base}/more`}>
-      <div className="flex flex-col gap-7">
+      {/* The space at the end keeps the last row clear of the floating button. */}
+      <div className={`flex flex-col gap-8 ${worker && !blocked ? "max-md:pb-16" : ""}`}>
         {blocked ? (
           <section>
             <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-base leading-6 text-red-800">
               {copy.blocked}
             </p>
             {data.mine.appeal && (
-              <div className={`${CARD} mt-3 p-4 text-base leading-6`}>
+              <div className={`${CARD} mt-3 p-5 text-base leading-6`}>
                 {data.mine.appeal.status ? (
                   <div role="status">
                     <p>{data.mine.appeal.status === "OPEN" ? copy.appeal.open : copy.appeal.rejected}</p>
@@ -81,11 +90,10 @@ export function MyMachines({ worker }: RoleProps) {
               </div>
             )}
           </section>
+        ) : worker ? (
+          <Dock>{add}</Dock>
         ) : (
-          <Link href={`${base}/machines/new`} className={`${PRIMARY_BUTTON} gap-2`}>
-            <Icon name="plus" className="h-5 w-5" />
-            {copy.add}
-          </Link>
+          add
         )}
         {open.length > 0 && (
           <section>
@@ -94,19 +102,13 @@ export function MyMachines({ worker }: RoleProps) {
           </section>
         )}
         {machines.length === 0 ? (
-          <div className={`${CARD} p-5`}>
+          <div className={`text-center ${worker ? "py-10" : `${CARD} p-5`}`}>
             <p className="text-lg font-medium">{copy.empty}</p>
             <p className="mt-1 text-base leading-6 text-ink-soft">{copy.emptyNote}</p>
           </div>
         ) : (
-          <section>
-            <h2 className={heading}>{copy.machines}</h2>
-            {!blocked && (
-              <p className="mb-3 text-sm leading-5 text-ink-soft">
-                {copy.radius(formatNumber(radiusKm, lang))}. {copy.radiusNote}
-              </p>
-            )}
-            <ul className="flex flex-col gap-3">
+          <section aria-label={copy.machines}>
+            <ul className={`grid gap-3 ${worker ? "" : "items-start lg:grid-cols-2"}`}>
               {machines.map((machine) => (
                 <li key={machine.id} className="flex flex-col gap-2">
                   <HiddenNote reason={machine.hiddenReason} />

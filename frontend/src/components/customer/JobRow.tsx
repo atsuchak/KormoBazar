@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { TradeIcon } from "@/components/worker/icons";
+import { DayMark, formatHours } from "@/components/customer/RequestRow";
 import { customerContent } from "@/data/customerContent";
 import type { Language } from "@/data/landingContent";
 import type { JobPost } from "@/lib/api";
-import { formatNumber, formatWhen, isPast } from "@/lib/format";
+import { formatNumber, isPast } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 export function jobStatus(status: JobPost["status"], lang: Language): string {
@@ -34,12 +34,12 @@ export function JobRow({ job }: { job: JobPost }) {
     <li>
       <Link
         href={`/jobs/${job.id}`}
-        className="flex items-center gap-4 px-5 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
+        className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700"
       >
-        <TradeIcon trade={job.category.icon} className="h-6 w-6 text-ink-soft" />
+        <DayMark iso={job.startAt} quiet={!isOngoingJob(job)} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-medium leading-6">{job.title}</span>
-          <span className="block text-sm leading-5 text-ink-soft">{formatWhen(job.startAt, job.endAt, lang)}</span>
+          <span className="block text-sm leading-5 text-ink-soft">{formatHours(job.startAt, job.endAt, lang)}</span>
           {active && job.pendingApplications > 0 && (
             <span className="block text-sm leading-5 text-amber-800">
               {copy.waiting(formatNumber(job.pendingApplications, lang))}

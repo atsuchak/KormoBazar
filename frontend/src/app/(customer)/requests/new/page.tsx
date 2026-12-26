@@ -55,7 +55,7 @@ export default function NewRequestPage() {
           mode="direct"
           worker={worker}
           gigId={Number(params.get("gig")) || undefined}
-          day={params.get("day") ?? undefined}
+          days={params.get("day")?.split(",")}
           {...shared}
         />
       )}
@@ -83,7 +83,7 @@ function WithWorker({ username, children }: { username: string; children: (worke
   return (
     <div className="py-12 text-center">
       <p className="text-lg">{copy.notFound}</p>
-      <Link href="/marketplace?tab=labor" className={`mt-2 inline-block ${TEXT_LINK}`}>
+      <Link href="/marketplace?tab=labor" className={`mx-auto mt-1 flex h-11 w-fit items-center ${TEXT_LINK}`}>
         {nav.workers}
       </Link>
     </div>

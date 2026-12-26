@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/auth/Field";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
-import { CARD } from "@/components/machines/MachineParts";
+import { CARD, type RoleProps } from "@/components/machines/MachineParts";
+import { PhotoButton } from "@/components/machines/PhotoViewer";
+import { DockPanel } from "@/components/worker/Dock";
 import { Icon } from "@/components/worker/icons";
 import { handoverContent } from "@/data/handoverContent";
 import { fetchRentalPhoto } from "@/lib/api";
 import { frameToPhoto } from "@/lib/image";
 import { useLanguage } from "@/lib/language";
 
-interface CameraPhotosProps {
+interface CameraPhotosProps extends RoleProps {
   title: string;
   note: string;
   submitLabel: string;
@@ -19,7 +21,7 @@ interface CameraPhotosProps {
 }
 
 /** Takes the photos of a machine with the live camera. There is no way to choose a file, the photos are evidence. */
-export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: CameraPhotosProps) {
+export function CameraPhotos({ worker, title, note, submitLabel, busy, onSubmit }: CameraPhotosProps) {
   const [lang] = useLanguage();
   const copy = handoverContent[lang];
   const video = useRef<HTMLVideoElement>(null);
@@ -33,6 +35,8 @@ export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: Camer
 
   useEffect(() => {
     if (!live) return;
+    // The button can be far away from the picture.
+    video.current?.scrollIntoView({ block: "center" });
     let stream: MediaStream | null = null;
     let closed = false;
     const start = async () => {
@@ -68,8 +72,38 @@ export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: Camer
     setPhotos((prev) => prev.map((old, i) => (i === next ? photo : old)));
   };
 
-  return (
-    <section className={`${CARD} p-4`}>
+  const shoot = (
+    <button type="button" disabled={!ready} onClick={take} className={`${PRIMARY_BUTTON} mt-3 gap-2`}>
+      <Icon name="camera" className="h-5 w-5" />
+      {copy.shoot}
+    </button>
+  );
+  const openCamera = (
+    <button
+      type="button"
+      onClick={() => {
+        setError(null);
+        setOpen(true);
+      }}
+      className={`${PRIMARY_BUTTON} gap-2`}
+    >
+      <Icon name="camera" className="h-5 w-5" />
+      {copy.open}
+    </button>
+  );
+  const submit = (
+    <button
+      type="button"
+      disabled={!done || busy}
+      onClick={() => onSubmit(photos.filter((photo) => photo !== null))}
+      className={`${done ? PRIMARY_BUTTON : SECONDARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-50`}
+    >
+      {busy ? copy.sending : submitLabel}
+    </button>
+  );
+
+  const section = (
+    <section className={`${CARD} p-5`}>
       <h2 className="text-lg font-semibold leading-7">{title}</h2>
       <p className="text-base leading-6 text-ink-soft">{note}</p>
 
@@ -85,10 +119,7 @@ export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: Camer
             onLoadedData={() => setReady(true)}
             className="aspect-4/3 w-full rounded-xl bg-ink object-contain"
           />
-          <button type="button" disabled={!ready} onClick={take} className={`${PRIMARY_BUTTON} mt-3 gap-2`}>
-            <Icon name="camera" className="h-5 w-5" />
-            {copy.shoot}
-          </button>
+          {!worker && shoot}
         </div>
       )}
 
@@ -112,7 +143,9 @@ export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: Camer
                   <img src={photo} alt="" className="aspect-square w-full rounded-xl object-cover" />
                 </button>
               ) : (
-                <span className="flex aspect-square w-full items-center justify-center rounded-xl border border-dashed border-ink/25 text-ink-soft">
+                <span className={`flex aspect-square w-full items-center justify-center rounded-xl border border-dashed ${
+                    live && i === next ? "border-emerald-700 bg-emerald-100 text-emerald-800" : "border-ink/25 text-ink-soft"
+                  }`}>
                   <Icon name="camera" className="h-6 w-6" />
                 </span>
               )}
@@ -124,30 +157,21 @@ export function CameraPhotos({ title, note, submitLabel, busy, onSubmit }: Camer
       {photos.some(Boolean) && <p className="mt-2 text-sm leading-5 text-ink-soft">{copy.retakeHint}</p>}
 
       <FormError message={error && copy[error]} />
-      <div className="mt-4 flex flex-col gap-3">
-        {!live && !done && (
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setOpen(true);
-            }}
-            className={`${SECONDARY_BUTTON} gap-2`}
-          >
-            <Icon name="camera" className="h-5 w-5" />
-            {copy.open}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={!done || busy}
-          onClick={() => onSubmit(photos.filter((photo) => photo !== null))}
-          className={`${done ? PRIMARY_BUTTON : SECONDARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-50`}
-        >
-          {busy ? copy.sending : submitLabel}
-        </button>
-      </div>
+      {!worker && (
+        <div className="mt-4 flex flex-col gap-3">
+          {!live && !done && openCamera}
+          {submit}
+        </div>
+      )}
     </section>
+  );
+  if (!worker) return section;
+  // The dock always holds the one thing to press now.
+  return (
+    <>
+      {section}
+      <DockPanel>{live ? shoot : done ? submit : openCamera}</DockPanel>
+    </>
   );
 }
 
@@ -157,7 +181,6 @@ export function RentalPhotos({ rentalId, title, ids }: { rentalId: number; title
   const copy = handoverContent[lang];
   const [urls, setUrls] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [large, setLarge] = useState<number | null>(null);
   const key = ids.join();
 
   useEffect(() => {
@@ -188,24 +211,13 @@ export function RentalPhotos({ rentalId, title, ids }: { rentalId: number; title
       <ul className="mt-2 grid grid-cols-4 gap-2">
         {urls?.map((url, i) => (
           <li key={url}>
-            <button
-              type="button"
-              aria-expanded={large === i}
-              onClick={() => setLarge(large === i ? null : i)}
-              className={`block w-full overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-emerald-700 ${
-                large === i ? "outline-2 outline-emerald-700" : ""
-              }`}
-            >
+            <PhotoButton src={url} alt={`${title}, ${copy.sides[i] ?? ""}`} className="block w-full overflow-hidden rounded-xl">
               {/* eslint-disable-next-line @next/next/no-img-element -- a blob, the image optimizer cannot read it */}
               <img src={url} alt={copy.sides[i] ?? ""} className="aspect-square w-full object-cover" />
-            </button>
+            </PhotoButton>
           </li>
         ))}
       </ul>
-      {urls && large !== null && urls[large] && (
-        // eslint-disable-next-line @next/next/no-img-element -- a blob, the image optimizer cannot read it
-        <img src={urls[large]} alt={copy.sides[large] ?? ""} className="mt-2 w-full rounded-xl" />
-      )}
     </section>
   );
 }

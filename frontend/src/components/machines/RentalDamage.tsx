@@ -10,23 +10,29 @@ import { answerDamage, reportDamage, type Rental } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
+interface DamageFormProps {
+  rentalId: number;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  onSent: (rental: Rental) => void;
+}
+
 /** For the owner, instead of confirming the return. */
-export function DamageForm({ rentalId, onSent }: { rentalId: number; onSent: (rental: Rental) => void }) {
+export function DamageForm({ rentalId, open, onOpen, onSent }: DamageFormProps) {
   const [lang] = useLanguage();
   const copy = handoverContent[lang].damage;
-  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [wrong, setWrong] = useState(false);
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={`${SECONDARY_BUTTON} text-red-800!`}>
+      <button type="button" onClick={() => onOpen(true)} className={`${SECONDARY_BUTTON} text-red-800!`}>
         {copy.button}
       </button>
     );
   }
   return (
-    <section className={`${CARD} p-4`}>
+    <section className={`${CARD} p-5`}>
       <h2 className="text-lg font-semibold leading-7">{copy.title}</h2>
       <p className="mb-4 text-base leading-6 text-ink-soft">{copy.note}</p>
       <Field
@@ -52,7 +58,7 @@ export function DamageForm({ rentalId, onSent }: { rentalId: number; onSent: (re
           onSent(await reportDamage(rentalId, text, Number(amount)));
         }}
       >
-        <button type="button" onClick={() => setOpen(false)} className={SECONDARY_BUTTON}>
+        <button type="button" onClick={() => onOpen(false)} className={SECONDARY_BUTTON}>
           {copy.back}
         </button>
       </StatementForm>
@@ -67,7 +73,7 @@ export function DamageCase({ rental, onChange }: { rental: Rental; onChange: (re
   const { damage } = rental;
   if (!damage) return null;
   return (
-    <section className={`${CARD} p-4 text-base leading-6`}>
+    <section className={`${CARD} p-5 text-base leading-6`}>
       <h2 className="text-lg font-semibold leading-7">{copy.heading}</h2>
       {damage.text && <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{damage.text}</p>}
       <dl className="mt-2 tabular-nums">

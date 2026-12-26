@@ -1,7 +1,6 @@
 "use client";
 
-import { CHOICE } from "@/components/auth/styles";
-import { TradeIcon, tradeColor } from "@/components/worker/icons";
+import { Icon, TradeIcon, tradeColor } from "@/components/worker/icons";
 import { customerContent } from "@/data/customerContent";
 import type { WorkCategory } from "@/lib/api";
 import { categoryName } from "@/lib/format";
@@ -12,21 +11,21 @@ interface KindFilterProps {
   /** Null means all kinds. */
   value: number | null;
   onChange: (id: number | null) => void;
-  /** Uses the colors of the map pins, so the row explains the map. */
-  colored?: boolean;
 }
 
-/** One row of kinds of work with pictures, it scrolls sideways on phones. */
-export function KindFilter({ categories, value, onChange, colored }: KindFilterProps) {
+/** Kinds of work as tiles with pictures, in the colors of the map pins. */
+export function KindFilter({ categories, value, onChange }: KindFilterProps) {
   const [lang] = useLanguage();
   const copy = customerContent[lang].home;
-  const option = `${CHOICE} flex h-12 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-base`;
+  const option =
+    "flex h-22 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] px-1 text-center text-sm font-medium leading-5 transition-colors hover:bg-ink/4 has-checked:bg-lagoon has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-emerald-700 [&:has(:checked)_span]:text-white!";
   return (
     <fieldset className="min-w-0">
       <legend className="sr-only">{copy.kinds}</legend>
-      <div className="relative -mx-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+      <div className="relative grid grid-cols-3 gap-1 sm:grid-cols-5">
         <label className={option}>
           <input type="radio" name="kind" checked={value === null} onChange={() => onChange(null)} className="sr-only" />
+          <Icon name="grid" />
           {copy.allWork}
         </label>
         {categories.map((category) => (
@@ -38,8 +37,8 @@ export function KindFilter({ categories, value, onChange, colored }: KindFilterP
               onChange={() => onChange(category.id)}
               className="sr-only"
             />
-            <span className="text-emerald-800" style={colored ? { color: tradeColor(category.icon) } : undefined}>
-              <TradeIcon trade={category.icon} className="h-5 w-5" />
+            <span style={{ color: tradeColor(category.icon) }}>
+              <TradeIcon trade={category.icon} className="h-6 w-6" />
             </span>
             {categoryName(category, lang)}
           </label>

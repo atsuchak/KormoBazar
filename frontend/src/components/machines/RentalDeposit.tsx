@@ -5,15 +5,16 @@ import { useState } from "react";
 import { FormError } from "@/components/auth/Field";
 import { PRIMARY_BUTTON } from "@/components/auth/styles";
 import { Countdown } from "@/components/customer/SearchClock";
-import { CARD } from "@/components/machines/MachineParts";
+import type { RoleProps } from "@/components/machines/MachineParts";
+import { DockPanel } from "@/components/worker/Dock";
 import { customerContent } from "@/data/customerContent";
 import { machineContent } from "@/data/machineContent";
 import { ApiError, startDeposit, type Rental } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
-/** The time to pay the deposit for both sides, and the way to the payment page for the renter. */
-export function DepositPayment({ rental, onFailed }: { rental: Rental; onFailed: () => void }) {
+/** The deposit that is due, for both sides, and the way to the payment page for the renter. */
+export function DepositPayment({ rental, worker, onFailed }: RoleProps & { rental: Rental; onFailed: () => void }) {
   const [lang] = useLanguage();
   const copy = machineContent[lang].rental.deposit;
   const { status: pay } = customerContent[lang];
@@ -49,7 +50,12 @@ export function DepositPayment({ rental, onFailed }: { rental: Rental; onFailed:
       {waiting && rental.deposit && rental.payBy && (
         <section>
           <p className="text-base leading-6">{rental.mine ? copy.ownerWaits : copy.payNote(formatMoney(rental.deposit.amount, lang))}</p>
-          <Countdown label={pay.holdTime} deadline={Date.parse(rental.payBy)} />
+          {/* Customers have the time at the top of the screen. */}
+          {worker && (
+            <DockPanel>
+              <Countdown label={pay.holdTime} deadline={Date.parse(rental.payBy)} />
+            </DockPanel>
+          )}
           {!rental.mine && (
             <>
               <button type="button" disabled={opening} onClick={() => void open()} className={`${PRIMARY_BUTTON} mb-3 mt-5`}>
@@ -64,7 +70,7 @@ export function DepositPayment({ rental, onFailed }: { rental: Rental; onFailed:
   );
 }
 
-/** Where the deposit goes. The numbers can still change until the machine is back. */
+/** Where the deposit goes, below the costs. The numbers can still change until the machine is back. */
 export function DepositSplit({ rental }: { rental: Rental }) {
   const [lang] = useLanguage();
   const copy = machineContent[lang].rental.deposit;
@@ -77,7 +83,7 @@ export function DepositSplit({ rental }: { rental: Rental }) {
     [copy.toKormoBazar, deposit.toKormoBazar],
   ];
   return (
-    <section className={`${CARD} p-4`}>
+    <section className="mt-5 border-t border-ink/10 pt-5">
       <div className="flex justify-between gap-4 text-lg font-semibold leading-7 tabular-nums">
         <h2>{deposit.paid ? copy.paid : copy.title}</h2>
         <p>{formatMoney(deposit.amount, lang)}</p>
