@@ -10,7 +10,7 @@ export default function WorkerMessagesPage() {
   return (
     <>
       <PageTitle>{chatContent[lang].title}</PageTitle>
-      <ChatList basePath="/worker/messages" />
+      <ChatList basePath="/worker/messages" worker />
     </>
   );
 }

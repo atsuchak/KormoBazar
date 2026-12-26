@@ -15,7 +15,7 @@ export function DeleteAccount() {
   const copy = deleteContent[lang];
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"activeWork" | "waitingMoney" | "failed" | null>(null);
+  const [error, setError] = useState<"activeWork" | "waitingMoney" | "paymentInReview" | "failed" | null>(null);
 
   const open = () => {
     setError(null);
@@ -30,7 +30,7 @@ export function DeleteAccount() {
       await leaveAccount();
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
-      setError(status === 409 ? "activeWork" : status === 412 ? "waitingMoney" : "failed");
+      setError(status === 409 ? "activeWork" : status === 412 ? "waitingMoney" : status === 423 ? "paymentInReview" : "failed");
       setBusy(false);
     }
   };

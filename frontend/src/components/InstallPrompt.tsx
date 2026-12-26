@@ -69,7 +69,7 @@ function InstallDialog({ way, onClose }: { way: "button" | "steps"; onClose: () 
       ref={dialogRef}
       aria-labelledby="install-title"
       onCancel={dismiss}
-      className={`mx-0 mb-0 mt-auto w-full max-w-none rounded-t-[28px] bg-white text-ink backdrop:bg-ink/50 sm:m-auto sm:max-w-md sm:rounded-2xl ${
+      className={`fresh-look mx-0 mb-0 mt-auto w-full max-w-none rounded-t-[28px] bg-white text-ink backdrop:bg-ink/50 sm:m-auto sm:max-w-md sm:rounded-2xl ${
         lang === "bn" ? "font-bangla-mode" : "font-english-mode"
       }`}
     >

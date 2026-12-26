@@ -1,54 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
+import { useState } from "react";
+import { LEAVE, PRIMARY_BUTTON, QUIET_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
-import { BillRows } from "@/components/shared/BillRows";
+import { isWithAdmin } from "@/components/shared/AdminHelp";
 import { CancelReasons, WORKER_REASONS } from "@/components/shared/CancelReasons";
-import { Icon, TradeIcon } from "@/components/worker/icons";
+import { DockPanel } from "@/components/worker/Dock";
+import { Icon } from "@/components/worker/icons";
 import { StartWork } from "@/components/worker/StartWork";
 import { useSecondsUntil } from "@/components/worker/WorkerProvider";
+import { caseContent } from "@/data/caseContent";
 import { chatContent } from "@/data/chatContent";
+import type { Language } from "@/data/landingContent";
 import { workerContent } from "@/data/workerContent";
-import { answerBooking, answerCompletion, ApiError, cancelBooking, startWork, type CancelReason, type WorkCategory, type WorkItem, type WorkList } from "@/lib/api";
-import { categoryName, formatCountdown, formatDistance, formatMoney, formatWhen, isPast } from "@/lib/format";
+import { answerBooking, answerCompletion, ApiError, cancelBooking, startWork, type CancelReason, type WorkItem, type WorkList } from "@/lib/api";
+import { formatCountdown, formatMoney, isPast } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 import type { GeoPoint } from "@/lib/location";
-
-interface WorkCardProps {
-  title?: string;
-  category: WorkCategory;
-  amount: number;
-  area: string;
-  distanceKm?: number | null;
-  startAt: string;
-  endAt: string;
-  children?: ReactNode;
-}
-
-/** One piece of work: what, how much, where and when. */
-export function WorkCard({ title, category, amount, area, distanceKm, startAt, endAt, children }: WorkCardProps) {
-  const [lang] = useLanguage();
-
-  return (
-    <article className="rounded-2xl border border-ink/10 bg-white p-4">
-      <div className="flex items-start gap-3">
-        <TradeIcon trade={category.name} className="h-7 w-7 text-emerald-700" />
-        <h3 className="min-w-0 flex-1 text-lg font-semibold leading-7 break-words">
-          {title ?? categoryName(category, lang)}
-        </h3>
-        <p className="text-lg font-semibold leading-7 tabular-nums">{formatMoney(amount, lang)}</p>
-      </div>
-      <p className="mt-2 text-base leading-6 text-ink-soft">
-        {area}
-        {distanceKm != null && ` · ${formatDistance(distanceKm, lang)}`}
-      </p>
-      <p className="text-base leading-6 text-ink-soft">{formatWhen(startAt, endAt, lang)}</p>
-      {children}
-    </article>
-  );
-}
 
 function HoldCountdown({ deadline }: { deadline: number }) {
   const [lang] = useLanguage();
@@ -56,8 +25,13 @@ function HoldCountdown({ deadline }: { deadline: number }) {
   return <span className="font-semibold tabular-nums">{formatCountdown(seconds, lang)}</span>;
 }
 
+interface ActionProps {
+  item: WorkItem;
+  onAnswered: (list: WorkList) => void;
+}
+
 /** Yes or no to a booking a customer made directly with this worker. */
-function BookingAnswer({ id, onAnswered }: { id: number; onAnswered: (list: WorkList) => void }) {
+function BookingAnswer({ item: { id, offerAmount }, onAnswered }: ActionProps) {
   const [lang] = useLanguage();
   const { work: copy, notices, request } = workerContent[lang];
   const [busy, setBusy] = useState(false);
@@ -76,8 +50,11 @@ function BookingAnswer({ id, onAnswered }: { id: number; onAnswered: (list: Work
   };
 
   return (
-    <div className="mt-3 border-t border-ink/10 pt-3">
-      <p className="text-base leading-6">{copy.asked}</p>
+    <DockPanel>
+      <p className="flex items-center justify-between gap-4 px-1 text-base leading-6">
+        {copy.asked}
+        <span className="shrink-0 text-2xl font-semibold leading-8 tabular-nums">{formatMoney(offerAmount, lang)}</span>
+      </p>
       <div className="mt-3 flex gap-3">
         <button type="button" disabled={busy} onClick={() => void answer("decline")} className={SECONDARY_BUTTON}>
           {request.decline}
@@ -91,18 +68,20 @@ function BookingAnswer({ id, onAnswered }: { id: number; onAnswered: (list: Work
           {error === "gone" ? copy.askedGone : notices.failed}
         </p>
       )}
-    </div>
+    </DockPanel>
   );
 }
 
 /** Starts the work and says that it is done, or answers the customer who said so. It is over once both agree. */
-function CompleteWork({ item, onAnswered }: { item: WorkItem; onAnswered: (list: WorkList) => void }) {
+function CompleteWork({ item, onAnswered }: ActionProps) {
   const [lang] = useLanguage();
   const { work: copy, notices } = workerContent[lang];
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [asking, setAsking] = useState(false);
   const { reload } = useNotifications();
 
+  if (isWithAdmin(item.help)) return null;
   if (item.completionBy === "WORKER") {
     return <p className="mt-3 rounded-lg bg-amber-100 px-3 py-2 text-base text-amber-950">{copy.submitted}</p>;
   }
@@ -123,8 +102,51 @@ function CompleteWork({ item, onAnswered }: { item: WorkItem; onAnswered: (list:
     }
   };
 
+  const error = failed && (
+    <p role="alert" className="mt-3 text-base text-red-700">
+      {notices.failed}
+    </p>
+  );
+  // Work that was never started can still be finished, but starting it comes first.
+  const finish =
+    canFinish &&
+    (asking ? (
+      <div role="group" aria-label={copy.completeAsk} className="mt-3">
+        <p className="text-base font-medium leading-6">{copy.completeAsk}</p>
+        <div className="mt-3 flex gap-3">
+          <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={SECONDARY_BUTTON}>
+            {copy.completeNo}
+          </button>
+          <button type="button" disabled={busy} onClick={() => void submit("complete")} className={PRIMARY_BUTTON}>
+            {copy.completeYes}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setAsking(true)}
+        className={`${item.startPlace ? SECONDARY_BUTTON : PRIMARY_BUTTON} mt-3 gap-2`}
+      >
+        <Icon name="check" className="h-5 w-5" />
+        {copy.complete}
+      </button>
+    ));
+
+  // The question takes the place of the start button, which would cover it in the dock.
+  if (item.completionBy !== "CUSTOMER" && item.startPlace && !asking) {
+    return (
+      <>
+        <StartWork place={item.startPlace} busy={busy} onStart={(at) => void submit(at)}>
+          {error}
+        </StartWork>
+        {finish}
+      </>
+    );
+  }
   return (
-    <>
+    <DockPanel>
       {item.completionBy === "CUSTOMER" ? (
         <>
           <p className="mt-3 text-base font-medium leading-6">{copy.customerSubmitted}</p>
@@ -138,29 +160,10 @@ function CompleteWork({ item, onAnswered }: { item: WorkItem; onAnswered: (list:
           </div>
         </>
       ) : (
-        <>
-          {item.startPlace && (
-            <StartWork place={item.startPlace} busy={busy} onStart={(at) => void submit(at)} />
-          )}
-          {canFinish && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void submit("complete")}
-              className={`${item.startPlace ? SECONDARY_BUTTON : PRIMARY_BUTTON} mt-3 gap-2`}
-            >
-              <Icon name="check" className="h-5 w-5" />
-              {copy.complete}
-            </button>
-          )}
-        </>
+        finish
       )}
-      {failed && (
-        <p role="alert" className="mt-3 text-base text-red-700">
-          {notices.failed}
-        </p>
-      )}
-    </>
+      {error}
+    </DockPanel>
   );
 }
 
@@ -185,7 +188,7 @@ export function CancelWork({ id, onCancelled }: { id: number; onCancelled: (list
 
   if (!asking) {
     return (
-      <button type="button" onClick={() => setAsking(true)} className={`${SECONDARY_BUTTON} mt-3`}>
+      <button type="button" onClick={() => setAsking(true)} className={LEAVE}>
         {copy.cancel}
       </button>
     );
@@ -217,81 +220,59 @@ interface LiveWorkProps {
   onAnswered: (list: WorkList) => void;
 }
 
-/** One booking of this worker with its state. */
-export function LiveWorkCard(props: LiveWorkProps) {
-  const [lang] = useLanguage();
-  const { item } = props;
+/** Done or cancelled. */
+export const isWorkOver = ({ status }: WorkItem) => status === "COMPLETED" || status === "CANCELLED";
 
+/** Where a piece of work stands for the worker, in a few words. */
+export function workState({ status, completionBy, startedAt, endAt, help, cancelledBy }: WorkItem, lang: Language): { text: string; waiting: boolean } {
+  const { home, work } = workerContent[lang];
+  if (isWithAdmin(help)) return { text: caseContent[lang].help.looking, waiting: true };
+  if (status === "COMPLETED") return { text: work.completed, waiting: false };
+  if (status === "CANCELLED") return { text: work.cancelledBy[cancelledBy ?? "CUSTOMER"], waiting: false };
+  if (status === "REQUESTED") return { text: home.toAnswer, waiting: true };
+  if (status !== "CONFIRMED" || completionBy === "WORKER") return { text: home.waiting, waiting: true };
+  if (completionBy === "CUSTOMER" || isPast(endAt)) return { text: home.unfinished, waiting: true };
+  return { text: startedAt ? work.working : work.confirmed, waiting: false };
+}
+
+function Waiting({ item, receivedAt }: { item: WorkItem; receivedAt: number }) {
+  const [lang] = useLanguage();
+  const copy = workerContent[lang].work;
   return (
-    <WorkCard
-      category={item.category}
-      amount={item.offerAmount}
-      area={item.address ?? item.area}
-      startAt={item.startAt}
-      endAt={item.endAt}
-    >
-      {item.note && <p className="mt-2 text-base leading-6 break-words">{item.note}</p>}
-      <Link
-        href={`/worker/bookings/${item.id}`}
-        className="-mx-1 mt-1 flex h-11 w-fit items-center gap-1 rounded-lg px-1 text-base font-semibold text-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-700"
-      >
-        {workerContent[lang].work.details}
-        <Icon name="next" className="h-5 w-5" />
-      </Link>
-      <WorkActions {...props} />
-    </WorkCard>
+    <p className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-amber-100 px-3 py-2 text-base text-amber-950">
+      {item.status === "HELD" ? copy.held : copy.awaitingPayment}
+      {item.holdSecondsLeft != null && <HoldCountdown deadline={receivedAt + item.holdSecondsLeft * 1000} />}
+    </p>
   );
 }
 
-/** The state of a booking and what the worker can do about it. */
-export function WorkActions({ item, receivedAt, onAnswered }: LiveWorkProps) {
+/** Message and phone, once the work is confirmed. */
+export function ContactButtons({ item }: { item: WorkItem }) {
   const [lang] = useLanguage();
-  const copy = workerContent[lang].work;
-  const hasNextStep = (item.startPlace !== null || item.startedAt !== null || isPast(item.startAt)) && item.completionBy !== "WORKER";
-
   return (
-    <>
-      {item.status === "REQUESTED" ? (
-        <BookingAnswer id={item.id} onAnswered={onAnswered} />
-      ) : item.status === "HELD" || item.status === "AWAITING_PAYMENT" ? (
-        <p className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-amber-100 px-3 py-2 text-base text-amber-950">
-          {item.status === "HELD" ? copy.held : copy.awaitingPayment}
-          {item.holdSecondsLeft != null && <HoldCountdown deadline={receivedAt + item.holdSecondsLeft * 1000} />}
-        </p>
-      ) : item.status === "COMPLETED" ? (
-        <p className="mt-3 border-t border-ink/10 pt-3 text-base text-ink-soft">
-          {copy.completed}
-          {item.customerName && ` · ${item.customerName}`}
-        </p>
-      ) : (
-        <div className="mt-3 border-t border-ink/10 pt-3">
-          <p className="text-base">
-            <span className="flex items-center gap-1.5 font-medium text-emerald-800">
-              <Icon name="check" className="h-5 w-5" />
-              {item.startedAt ? copy.working : copy.confirmed}
-            </span>
-            <span className="block truncate text-ink-soft">{item.customerName}</span>
-          </p>
-          <div className="mt-3 flex gap-3">
-            <Link href={`/worker/messages/${item.id}`} className={`${SECONDARY_BUTTON} gap-2 whitespace-nowrap px-2!`}>
-              <Icon name="messages" className="h-5 w-5" />
-              {chatContent[lang].title}
-            </Link>
-            {item.customerPhone && (
-              <a href={`tel:${item.customerPhone}`} className={`${hasNextStep ? SECONDARY_BUTTON : PRIMARY_BUTTON} gap-2 whitespace-nowrap px-2!`}>
-                <Icon name="phone" className="h-5 w-5" />
-                {copy.call}
-              </a>
-            )}
-          </div>
-          <CompleteWork item={item} onAnswered={onAnswered} />
-        </div>
+    <div className="mt-3 flex gap-3">
+      <Link href={`/worker/messages/${item.id}`} className={`${SECONDARY_BUTTON} gap-2 whitespace-nowrap px-2!`}>
+        <Icon name="messages" className="h-5 w-5" />
+        {chatContent[lang].title}
+      </Link>
+      {item.customerPhone && (
+        <a href={`tel:${item.customerPhone}`} className={`${QUIET_BUTTON} gap-2 whitespace-nowrap px-2!`}>
+          <Icon name="phone" className="h-5 w-5" />
+          {workerContent[lang].work.call}
+        </a>
       )}
-      {item.bill && (
-        <div className="mt-3">
-          <BillRows bill={item.bill} worker />
-        </div>
-      )}
-    </>
+    </div>
+  );
+}
+
+/** The next step on the screen of one booking. It stands in the dock, or is only the time left while the customer is asked. */
+export function NextStep({ item, receivedAt, onAnswered }: LiveWorkProps) {
+  if (item.status === "REQUESTED") return <BookingAnswer item={item} onAnswered={onAnswered} />;
+  if (item.status === "CONFIRMED") return <CompleteWork item={item} onAnswered={onAnswered} />;
+  if (isWorkOver(item)) return null;
+  return (
+    <DockPanel>
+      <Waiting item={item} receivedAt={receivedAt} />
+    </DockPanel>
   );
 }

@@ -12,7 +12,7 @@ export function LanguageSwitch() {
       type="button"
       onClick={toggleLanguage}
       lang={lang === "bn" ? "en" : "bn"}
-      className="-mr-3 flex h-11 items-center rounded-lg px-3 text-sm font-medium text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-emerald-700"
+      className="-mr-3 flex h-11 items-center rounded-lg px-3 text-sm font-medium text-ink transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-emerald-700"
     >
       {authContent[lang].switchLanguage}
     </button>

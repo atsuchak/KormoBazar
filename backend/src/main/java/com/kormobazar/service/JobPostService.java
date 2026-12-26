@@ -5,6 +5,7 @@ import com.kormobazar.dto.JobResponses.Job;
 import com.kormobazar.dto.JobResponses.JobDetails;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.exception.ApiException;
+import com.kormobazar.model.User;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.JobPostRepository;
 import com.kormobazar.repository.UserRepository;
@@ -53,7 +54,10 @@ public class JobPostService {
 
     @Transactional
     public Job create(Long customerId, CreateJobRequest request) {
-        requireCustomer(customerId);
+        // Workers who are taken call the customer, so a post without a number is of no use to them.
+        if (requireNotSuspended(customerId).getPhone() == null) {
+            throw new ApiException(HttpStatus.PRECONDITION_FAILED, "Add your phone number first");
+        }
         if (jobPostRepository.countCreatedInLastHour(customerId) >= WorkRequestService.MAX_PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many posts. Try again later.");
         }
@@ -78,7 +82,9 @@ public class JobPostService {
     /** Puts a post back in the marketplace when its start has passed with free places. */
     @Transactional
     public JobDetails reschedule(Long customerId, Long jobId, OffsetDateTime startAt) {
+        requireNotSuspended(customerId);
         Job job = lockOwn(customerId, jobId);
+        requireVisible(job);
         if (!isUnfilled(job)) {
             throw new ApiException(HttpStatus.GONE, "The time of this post can no longer be changed");
         }
@@ -91,12 +97,14 @@ public class JobPostService {
 
     @Transactional
     public JobDetails accept(Long customerId, Long jobId, Long applicationId) {
+        requireNotSuspended(customerId);
         Job job = lockOwn(customerId, jobId);
+        requireVisible(job);
         if (!isActive(job) || job.workersLeft() == 0) {
             throw new ApiException(HttpStatus.GONE, "This post needs no more workers");
         }
         Long workerId = answer(jobId, applicationId, "ACCEPTED");
-        WorkRequestService.requireActive(userRepository, workerId, UserRole.WORKER);
+        WorkRequestService.requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         boolean confirmed;
         Long bookingId;
         try {
@@ -145,6 +153,17 @@ public class JobPostService {
 
     private void requireCustomer(Long customerId) {
         WorkRequestService.requireActive(userRepository, customerId, UserRole.CUSTOMER);
+    }
+
+    private User requireNotSuspended(Long customerId) {
+        return WorkRequestService.requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
+    }
+
+    /** Nobody new can be booked while an admin has it hidden. It can still be closed. */
+    private static void requireVisible(Job job) {
+        if (job.hiddenReason() != null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "This post is hidden");
+        }
     }
 
     private static boolean isUnfilled(Job job) {

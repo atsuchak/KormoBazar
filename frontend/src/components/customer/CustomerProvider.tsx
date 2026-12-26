@@ -8,6 +8,7 @@ import {
   fetchWorkRequests,
   getUserSession,
   hasDeadline,
+  homePath,
   type CustomerHome,
   type WorkRequest,
 } from "@/lib/api";
@@ -74,8 +75,9 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   // Data goes stale, so every screen change and every notification loads it again.
   useEffect(() => {
     const session = getUserSession();
-    if (!session || session.role === "WORKER") {
-      router.replace(session ? "/worker" : "/login");
+    const start = session ? homePath(session.role) : "/login";
+    if (start !== "/dashboard") {
+      router.replace(start);
       return;
     }
     reloadHome();

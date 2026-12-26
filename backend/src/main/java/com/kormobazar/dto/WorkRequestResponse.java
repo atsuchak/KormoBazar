@@ -15,18 +15,21 @@ public record WorkRequestResponse(Long id, String status) {
      * @param workersAsked how many workers have received it so far
      * @param worker the chosen or accepted worker, null while searching
      * @param autoAccepted the customer took the listed price, so the worker was not asked
-     * @param advanceAmount what confirms the booking, only while AWAITING_PAYMENT
+     * @param advanceAmount taka that confirms this booking when it is for a later day
+     * @param sharedDays how many days in the same state were booked together with this one and share its advance, 0 for a single day
      * @param completionBy CUSTOMER or WORKER, who says that the work is done while the other side has not answered yet, otherwise null
      * @param cancellable the confirmed work can still be cancelled
      * @param canReportNoShow the booked time has come and the worker has not started
      * @param onTheWay the customer can see where the worker is, from an hour before the booked time until the work starts
-     * @param cancelledBy CUSTOMER, WORKER, or NO_SHOW when the worker did not come. Only when CANCELLED.
+     * @param cancelledBy CUSTOMER, WORKER, NO_SHOW when the worker did not come, or ADMIN after a dispute. Only when CANCELLED.
      * @param replacement a new search, because the worker of an earlier request cancelled
      * @param replacedBy the new search that took over from this one, otherwise null
      * @param refund taka of the advance that came back, or would come back by cancelling. Null without a paid advance.
      * @param startedAt when the worker started, null before that
      * @param extraHourlyRate taka per hour beyond the booked time
      * @param bill once one side says that the work is done, null before that
+     * @param help about work whose end the two sides do not agree on: ASK when this side can ask KormoBazar for help,
+     *             ANSWER when the other side did and this side can add a statement, WAITING while KormoBazar decides
      */
     public record Details(
             Long id,
@@ -45,7 +48,8 @@ public record WorkRequestResponse(Long id, String status) {
             int workersAsked,
             AcceptedWorker worker,
             boolean autoAccepted,
-            Integer advanceAmount,
+            int advanceAmount,
+            int sharedDays,
             String completionBy,
             boolean cancellable,
             boolean canReportNoShow,
@@ -56,7 +60,8 @@ public record WorkRequestResponse(Long id, String status) {
             BigDecimal refund,
             OffsetDateTime startedAt,
             BigDecimal extraHourlyRate,
-            Bill bill
+            Bill bill,
+            String help
     ) {}
 
     /** @param phone null until the customer has confirmed */

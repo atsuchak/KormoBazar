@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.kormobazar.dto.Bill;
 import com.kormobazar.dto.ChatResponses.Message;
+import com.kormobazar.dto.BookDaysRequest;
 import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.CreateJobRequest;
 import com.kormobazar.dto.CreateWorkRequest;
@@ -45,6 +46,7 @@ import com.kormobazar.service.PaymentService.Result;
 import com.kormobazar.service.SslCommerzClient.Verified;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -701,6 +703,13 @@ class WorkRequestFlowTest {
         assertMoney("200", worker);
         assertEquals("CUSTOMER", workRequestService.getRequests(customer).getFirst().cancelledBy());
         assertEquals(Type.PAYOUT_SENT, lastNotification(worker));
+        // It is past work of the worker, without the way to reach the customer.
+        var past = workerService.getWork(worker).requests().getFirst();
+        assertEquals("CUSTOMER", past.cancelledBy());
+        assertNull(past.customerPhone());
+        assertNull(past.address());
+        assertEquals(false, workerService.getBooking(worker, id).exact());
+        assertNull(workerService.getHome(worker).current());
         assertEquals(0, marketplaceService.getBusyTimes(worker).size());
         assertNoChat(() -> chatService.send(customer, id, "Hello"));
 
@@ -900,6 +909,13 @@ class WorkRequestFlowTest {
     }
 
     @Test
+    void postNeedsAPhoneNumber() {
+        userRepository.findById(customer).orElseThrow().setPhone(null);
+        assertStatus(HttpStatus.PRECONDITION_FAILED, () -> jobPostService.create(customer, job(1, 0)));
+        assertEquals(0, jobPostService.getJobs(customer).size());
+    }
+
+    @Test
     void placeOfAJobIsOpenAgainWhenTheWorkerCancels() {
         Long jobId = jobPostService.create(customer, job(1, 0)).id();
         Long worker = worker(mason, 10);
@@ -909,6 +925,72 @@ class WorkRequestFlowTest {
         workRequestService.cancelByWorker(worker, workerService.getWork(worker).requests().getFirst().id(), WORKER_WHY);
         assertEquals("OPEN", jobPostService.getJob(customer, jobId).job().status());
         assertEquals("REJECTED", workerService.getWork(worker).applications().getFirst().status());
+        // Only once: as the application, which can be sent again.
+        assertEquals(0, workerService.getWork(worker).requests().size());
+        assertNull(workerService.getWork(worker).applications().getFirst().bookingId());
+    }
+
+    @Test
+    void jobThatTheCustomerReportedIsPastWorkAndNotALostApplication() {
+        Long jobId = jobPostService.create(customer, job(1, 0)).id();
+        Long worker = worker(mason, 10);
+        workerService.apply(worker, jobId);
+        accept(jobId, worker);
+        Long id = workerService.getWork(worker).requests().getFirst().id();
+        jdbc.update("""
+                UPDATE work_requests SET created_at = NOW() - INTERVAL '1 day', start_at = NOW() - INTERVAL '1 minute'
+                WHERE id = ?""", id);
+        workRequestService.reportNoShow(customer, id);
+        assertEquals("NO_SHOW", workerService.getWork(worker).requests().getFirst().cancelledBy());
+        assertEquals(id, workerService.getWork(worker).applications().getFirst().bookingId());
+    }
+
+    @Test
+    void unpaidBookingThatTheWorkerNeverHeardOfStaysHidden() {
+        Long worker = worker(mason, 10);
+        Long id = workRequestService.create(customer, booking(worker, 1)).id();
+        workRequestService.cancel(customer, id, CUSTOMER_WHY);
+        assertEquals(1, workerService.getWork(worker).requests().size());
+        jdbc.update("UPDATE work_requests SET auto_accepted = TRUE WHERE id = ?", id);
+        jdbc.update("UPDATE work_request_history SET from_status = 'AWAITING_PAYMENT' WHERE request_id = ?", id);
+        assertEquals(0, workerService.getWork(worker).requests().size());
+    }
+
+    @Test
+    void workerCanApplyAgainOnlyAfterCancellingTheBooking() {
+        Long jobId = jobPostService.create(customer, job(1, 0)).id();
+        Long worker = worker(mason, 10);
+        workerService.apply(worker, jobId);
+        accept(jobId, worker);
+        var booking = workerService.getWork(worker).requests().getFirst();
+        assertEquals(workerService.getWork(worker).applications().getFirst().title(), booking.jobTitle());
+        assertEquals(booking.id(), workerService.getWork(worker).applications().getFirst().bookingId());
+        workRequestService.cancelByWorker(worker, booking.id(), WORKER_WHY);
+
+        assertEquals(true, workerService.getWork(worker).applications().getFirst().withdrawn());
+        assertEquals(true, workerService.getWork(worker).applications().getFirst().open());
+        // Find work and home offer it again.
+        var offered = workerService.getJobs(worker, null, false, 0).items().stream()
+                .filter(item -> item.id().equals(jobId)).findFirst().orElseThrow();
+        assertEquals(false, offered.applied());
+        assertEquals(true, offered.withdrawn());
+        assertEquals(true, listsJob(worker, null, true, jobId));
+        assertEquals(true, workerService.getJobMap(worker, LAT, LNG).jobs().stream()
+                .filter(item -> item.job().id().equals(jobId)).findFirst().orElseThrow().job().withdrawn());
+        // Everything here runs in one transaction, so the clock has to be moved by hand.
+        jdbc.update("UPDATE work_request_history SET created_at = NOW() - INTERVAL '1 minute' WHERE request_id = ?", booking.id());
+        jdbc.update("UPDATE job_applications SET created_at = NOW() - INTERVAL '1 hour' WHERE job_post_id = ?", jobId);
+        workerService.apply(worker, jobId);
+        assertEquals("PENDING", workerService.getWork(worker).applications().getFirst().status());
+        assertEquals(false, listsJob(worker, null, true, jobId));
+
+        // The customer says no this time, and that stays.
+        Long application = jobPostService.getJob(customer, jobId).applicants().getFirst().applicationId();
+        jobPostService.reject(customer, jobId, application);
+        workerService.apply(worker, jobId);
+        assertEquals("REJECTED", workerService.getWork(worker).applications().getFirst().status());
+        assertEquals(false, workerService.getWork(worker).applications().getFirst().withdrawn());
+        assertEquals(false, listsJob(worker, null, true, jobId));
     }
 
     @Test
@@ -1099,6 +1181,15 @@ class WorkRequestFlowTest {
     }
 
     @Test
+    void homeListsTheLatestJobFirstAndFindWorkTheNearest() {
+        Long worker = onlineWorker(mason, 0, 10);
+        Long near = jobPost(0);
+        Long latest = jobPost(5);
+        assertEquals(near, workerService.getJobs(worker, null, false, 0).items().getFirst().id());
+        assertEquals(latest, workerService.getJobs(worker, null, true, 0).items().getFirst().id());
+    }
+
+    @Test
     void mapShowsNearbyJobsAtRoundedPointsAndMarksBusyAreas() {
         Long worker = onlineWorker(mason, 0, 10);
         Set<Long> near = Set.of(jobPost(0.3), jobPost(0.5), jobPost(0.7), jobPost(8));
@@ -1190,6 +1281,116 @@ class WorkRequestFlowTest {
     private boolean listsJob(Long workerId, Long categoryId, boolean hideApplied, Long jobId) {
         return workerService.getJobs(workerId, categoryId, hideApplied, 0).items().stream()
                 .anyMatch(job -> job.id().equals(jobId));
+    }
+
+    @Test
+    void oneAdvanceConfirmsAllDaysAndStaysUntilTheLastIsCancelled() {
+        Long worker = worker(mason, 10);
+        List<Long> days = paidDays(worker, 1, 2, 3);
+        assertEquals(1, count("advance_payments WHERE payer_id = ?", customer));
+        assertEquals(Type.BOOKING_CONFIRMED, lastNotification(worker));
+        assertEquals(3, marketplaceService.getBusyTimes(worker).size());
+        workRequestService.getRequests(customer).forEach(day -> {
+            assertEquals("CONFIRMED", day.status());
+            assertEquals(3, day.sharedDays());
+            assertNull(day.refund());
+        });
+        assertEquals(3, workRequestRepository.findReceipt(days.get(2)).days().size());
+
+        // The last day has the advance. Without it the day before has it, and nobody gets money.
+        assertAdvanceOn(days.get(2));
+        workRequestService.cancelByWorker(worker, days.get(2), WORKER_WHY);
+        assertAdvanceOn(days.get(1));
+        workRequestService.cancel(customer, days.get(0), CUSTOMER_WHY);
+        assertAdvanceOn(days.get(1));
+        assertMoney("0", customer);
+        assertMoney("0", worker);
+        assertEquals(0, new BigDecimal("200").compareTo(day(days.get(1)).refund()));
+
+        workRequestService.cancel(customer, days.get(1), CUSTOMER_WHY);
+        assertMoney("200", customer);
+        assertMoney("200", worker);
+    }
+
+    @Test
+    void aWorkerWhoGivesUpTheLastSharedDayCostsTheCustomerNothing() {
+        Long worker = worker(mason, 10);
+        List<Long> days = paidDays(worker, 1, 2);
+        workRequestService.cancel(customer, days.get(1), CUSTOMER_WHY);
+        workRequestService.cancelByWorker(worker, days.get(0), WORKER_WHY);
+        assertMoney("500", customer);
+        assertMoney("0", worker);
+    }
+
+    @Test
+    void theSharedAdvanceIsTakenOffTheBillOfTheLastDay() {
+        Long worker = worker(mason, 10);
+        List<Long> days = paidDays(worker, 1, 2);
+        finish(worker, days.get(0));
+        assertBill(0, "0", "800", day(days.get(0)).bill());
+        assertMoney("0", worker);
+        finish(worker, days.get(1));
+        assertBill(0, "0", "300", day(days.get(1)).bill());
+        assertMoney("500", worker);
+        assertMoney("0", customer);
+    }
+
+    @Test
+    void todayIsAskedOnItsOwnWhenSeveralDaysAreBooked() {
+        Long worker = onlineWorker(mason, 1, 10);
+        Long payable = workRequestService.createDays(customer, days(worker, "800", 2, 0, 1)).id();
+        List<Details> requests = workRequestService.getRequests(customer);
+        assertEquals(1, requests.stream().filter(day -> day.status().equals("REQUESTED") && day.sharedDays() == 0).count());
+        assertEquals(2, requests.stream().filter(day -> day.status().equals("AWAITING_PAYMENT") && day.sharedDays() == 2).count());
+        assertEquals("AWAITING_PAYMENT", day(payable).status());
+
+        // Too late for all of them, so the money goes back.
+        String tranId = startPayment(payable);
+        endHold(worker);
+        workRequestService.runMatching();
+        gatewayConfirms("late", tranId, "500", "BDT");
+        assertEquals(Result.REFUNDED, paymentService.complete(tranId, "late"));
+        assertMoney("500", customer);
+    }
+
+    @Test
+    void severalDaysNeedTheListedPriceAndDifferentFreeDays() {
+        Long worker = worker(mason, 10);
+        assertStatus(HttpStatus.BAD_REQUEST, () -> workRequestService.createDays(customer, days(worker, "700", 1, 2)));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> workRequestService.createDays(customer, days(worker, "800", 1, 1)));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> workRequestService.createDays(customer, days(worker, "800", 1, -1)));
+        workRequestService.create(user(UserRole.CUSTOMER), booking(worker, 2, null, "800"));
+        assertStatus(HttpStatus.CONFLICT, () -> workRequestService.createDays(customer, days(worker, "800", 1, 2)));
+    }
+
+    private BookDaysRequest days(Long worker, String amount, int first, int... others) {
+        CreateWorkRequest work = booking(worker, first, null, amount);
+        return new BookDaysRequest(work, Arrays.stream(others).mapToObj(day -> work.startAt().plusDays(day - first)).toList());
+    }
+
+    /** In the order of the days. */
+    private List<Long> paidDays(Long worker, int first, int... others) {
+        Long payable = workRequestService.createDays(customer, days(worker, "800", first, others)).id();
+        String tranId = startPayment(payable);
+        gatewayConfirms("val", tranId, "500", "BDT");
+        assertEquals(Result.SUCCESS, paymentService.complete(tranId, "val"));
+        assertEquals(Result.SUCCESS, paymentService.complete(tranId, "val"));
+        return jdbc.queryForList("SELECT id FROM work_requests WHERE customer_id = ? ORDER BY start_at", Long.class, customer);
+    }
+
+    private Details day(Long id) {
+        return workRequestService.getRequests(customer).stream().filter(day -> day.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    private void finish(Long worker, Long id) {
+        jdbc.update("UPDATE work_requests SET start_at = NOW() - INTERVAL '4 hours', end_at = NOW() WHERE id = ?", id);
+        workRequestService.complete(worker, UserRole.WORKER, id);
+        workRequestService.complete(customer, UserRole.CUSTOMER, id);
+    }
+
+    private void assertAdvanceOn(Long id) {
+        assertEquals(id, jdbc.queryForObject(
+                "SELECT request_id FROM advance_payments WHERE payer_id = ? AND status = 'PAID'", Long.class, customer));
     }
 
     private static GigRequest gig(Long categoryId, boolean active) {
@@ -1505,6 +1706,7 @@ class WorkRequestFlowTest {
         user.setEmail(unique + "@test.invalid");
         user.setPasswordHash("x");
         user.setRole(role);
+        user.setPhone("test-" + unique.substring(0, 8));
         return userRepository.saveAndFlush(user).getId();
     }
 

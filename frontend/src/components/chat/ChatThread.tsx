@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useChats } from "@/components/chat/ChatProvider";
+import { ReportButton } from "@/components/shared/ReportButton";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { chatContent } from "@/data/chatContent";
@@ -116,10 +117,11 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
           <Icon name="next" className="h-5 w-5 rotate-180" />
           {copy.back}
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold leading-6">{chat?.otherName ?? copy.title}</h1>
           {chat && <p className="truncate text-sm leading-5 text-ink-soft">{chat.machineName ?? categoryName(chat.category, lang)}</p>}
         </div>
+        {messages && messages.length > 0 && error !== "notFound" && <ReportButton target="CHAT" targetId={chatId} />}
       </header>
       {connectionLost && (
         <p role="status" className="bg-amber-100 px-5 py-2 text-base text-amber-950">
@@ -183,7 +185,7 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
             <button
               type="submit"
               disabled={sending || !text.trim()}
-              className="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+              className="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-action px-4 text-base font-semibold text-on-action transition-colors hover:bg-action-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
             >
               <Icon name="sent" className="h-5 w-5" />
               {copy.send}

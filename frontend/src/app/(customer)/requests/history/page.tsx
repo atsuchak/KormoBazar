@@ -10,7 +10,7 @@ export default function CustomerHistoryPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <BackLink href="/requests" />
-      <h1 className="text-[28px] font-semibold leading-10">{customerContent[lang].requests.history}</h1>
+      <h1 className="text-[30px] font-semibold leading-[1.3]">{customerContent[lang].requests.history}</h1>
       <WorkList past />
     </div>
   );

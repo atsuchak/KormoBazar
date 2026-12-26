@@ -1,7 +1,10 @@
 package com.kormobazar.service;
 
 import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
+import com.kormobazar.dto.BookDaysRequest;
 import com.kormobazar.dto.CancelRequest;
+import com.kormobazar.dto.CaseDtos.DisputeDecision;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.dto.StartRequest;
@@ -15,9 +18,12 @@ import com.kormobazar.repository.WorkRequestRepository;
 import com.kormobazar.repository.WorkRequestRepository.Booking;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,7 +54,7 @@ public class WorkRequestService {
     private final NotificationService notifications;
     private final PayoutService payouts;
     private final PushService pushService;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
     private final TransactionTemplate transaction;
 
     public WorkRequestService(
@@ -58,7 +64,7 @@ public class WorkRequestService {
             NotificationService notifications,
             PayoutService payouts,
             PushService pushService,
-            MatchingProperties matching,
+            MatchingSettings matching,
             TransactionTemplate transaction
     ) {
         this.userRepository = userRepository;
@@ -80,11 +86,11 @@ public class WorkRequestService {
     /** A live request reaches workers with the next {@link #runMatching()} pass. */
     @Transactional
     public WorkRequestResponse create(Long customerId, CreateWorkRequest request) {
-        requireActive(userRepository, customerId, UserRole.CUSTOMER);
+        requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
         if (workRequestRepository.countCreatedInLastHour(customerId) >= MAX_PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Try again later.");
         }
-        LocalDate startDay = request.startAt().atZoneSameInstant(BANGLADESH).toLocalDate();
+        LocalDate startDay = dayOf(request.startAt());
         LocalDate today = LocalDate.now(BANGLADESH);
         if (startDay.isBefore(today)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "The work cannot start in the past");
@@ -104,9 +110,58 @@ public class WorkRequestService {
         }
     }
 
+    /**
+     * Books all days or none. Later days share one advance. Today needs none, so the worker is asked for it on its own.
+     * Only at the listed price, since a worker can only have one unanswered offer of a customer.
+     */
+    @Transactional
+    public WorkRequestResponse createDays(Long customerId, BookDaysRequest request) {
+        requireNotSuspended(userRepository, customerId, UserRole.CUSTOMER);
+        CreateWorkRequest work = request.work();
+        TreeMap<LocalDate, OffsetDateTime> days = new TreeMap<>();
+        days.put(dayOf(work.startAt()), work.startAt());
+        request.otherStarts().forEach(start -> days.put(dayOf(start), start));
+        if (days.size() != request.otherStarts().size() + 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose each day once");
+        }
+        LocalDate today = LocalDate.now(BANGLADESH);
+        if (days.firstKey().isBefore(today)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The work cannot start in the past");
+        }
+        if (work.workerId() == null || !isListedPrice(work)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Several days are only possible at the worker's own price");
+        }
+        if (workRequestRepository.countCreatedInLastHour(customerId) + days.size() > MAX_PER_HOUR) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Try again later.");
+        }
+        List<Long> group = new ArrayList<>();
+        for (OffsetDateTime start : days.tailMap(today, false).values()) {
+            group.add(createDirect(customerId, work.startingAt(start), true).id());
+        }
+        if (group.size() > 1) {
+            workRequestRepository.setGroup(group);
+        }
+        // After the others, since nothing else can be booked while the worker has not answered.
+        if (days.containsKey(today)) {
+            createDirect(customerId, work.startingAt(days.get(today)), false);
+        }
+        return new WorkRequestResponse(group.getFirst(), "AWAITING_PAYMENT");
+    }
+
+    private static LocalDate dayOf(OffsetDateTime time) {
+        return time.atZoneSameInstant(BANGLADESH).toLocalDate();
+    }
+
+    /** A daily price must not buy several days. */
+    private boolean isListedPrice(CreateWorkRequest request) {
+        return Duration.between(request.startAt(), request.endAt()).compareTo(MAX_LISTED_TIME) <= 0
+                && workRequestRepository.findListedTotal(request)
+                        .filter(total -> total.compareTo(request.offerAmount()) == 0).isPresent();
+    }
+
     private WorkRequestResponse createDirect(Long customerId, CreateWorkRequest request, boolean advance) {
         Long workerId = request.workerId();
-        requireActive(userRepository, workerId, UserRole.WORKER);
+        requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         if (!workRequestRepository.isWithinReach(workerId, request.latitude(), request.longitude())) {
             throw new ApiException(HttpStatus.PRECONDITION_FAILED, "This worker does not travel that far");
         }
@@ -120,10 +175,7 @@ public class WorkRequestService {
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(HttpStatus.GONE, "This worker has not answered your last booking yet");
         }
-        // A daily price must not buy several days.
-        boolean oneDay = Duration.between(request.startAt(), request.endAt()).compareTo(MAX_LISTED_TIME) <= 0;
-        boolean listedPrice = oneDay && workRequestRepository.findListedTotal(request)
-                .filter(total -> total.compareTo(request.offerAmount()) == 0).isPresent();
+        boolean listedPrice = isListedPrice(request);
         if (listedPrice && advance) {
             workRequestRepository.markAutoAccepted(id);
             return new WorkRequestResponse(id, book(id, workerId, customerId));
@@ -191,7 +243,8 @@ public class WorkRequestService {
 
     /**
      * The worker did not press start in time, so the customer gets all of the advance back. It counts like a
-     * cancellation of the worker in the ranking. Nobody checks the report, that is a decision of the product owner.
+     * cancellation of the worker in the ranking. Nobody checks the report, but the worker
+     * can appeal, see AppealService.
      */
     @Transactional
     public WorkRequestResponse reportNoShow(Long customerId, Long requestId) {
@@ -246,6 +299,8 @@ public class WorkRequestService {
     }
 
     private void afterCompletion(Booking booking) {
+        // Before the bill is read, since another day may be giving its advance to this one.
+        workRequestRepository.lockGroup(booking.id());
         notifications.notify(booking.customerId(), Type.WORK_COMPLETED, workerName(booking), booking.id());
         notifications.notify(booking.workerId(), Type.WORK_COMPLETED, booking.area(), booking.id());
         payouts.payOutAdvance(booking, workRequestRepository.findReceipt(booking.id()).bill());
@@ -274,13 +329,36 @@ public class WorkRequestService {
         return new WorkRequestResponse(requestId, "CONFIRMED");
     }
 
+    /** The decision of an admin about work that {@code lockDisputed} returned. Nobody new is searched for. */
+    void settle(Booking booking, DisputeDecision decision, Long adminId) {
+        switch (decision) {
+            case COMPLETE, COMPLETE_WITH_EXTRA -> {
+                workRequestRepository.completeDisputed(
+                        booking.id(), adminId, decision == DisputeDecision.COMPLETE_WITH_EXTRA);
+                afterCompletion(booking);
+            }
+            case CUSTOMER_FAULT -> {
+                workRequestRepository.cancelDisputed(booking.id(), booking.customerId());
+                payouts.splitAdvance(booking, true);
+                giveBackJobPlace(booking);
+            }
+            case WORKER_FAULT -> {
+                workRequestRepository.cancelDisputed(booking.id(), booking.workerId());
+                payouts.splitAdvance(booking, false);
+                if (booking.jobPostId() != null) {
+                    jobPostRepository.withdraw(booking.jobPostId(), booking.workerId());
+                }
+            }
+        }
+    }
+
     private static Long otherSide(Booking booking, UserRole role) {
         return role == UserRole.WORKER ? booking.customerId() : booking.workerId();
     }
 
     @Transactional
     public void accept(Long workerId, Long dispatchId) {
-        User worker = requireActive(userRepository, workerId, UserRole.WORKER);
+        User worker = requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         Long requestId = workRequestRepository.lockOpenRequest(dispatchId, workerId)
                 .orElseThrow(WorkRequestService::requestGone);
         try {
@@ -295,7 +373,7 @@ public class WorkRequestService {
     /** The worker agrees to a booking made directly with them. The customer does not have to confirm it again. */
     @Transactional
     public void acceptBooking(Long workerId, Long requestId) {
-        User worker = requireActive(userRepository, workerId, UserRole.WORKER);
+        User worker = requireNotSuspended(userRepository, workerId, UserRole.WORKER);
         Booking booking = workRequestRepository.lockAsked(requestId, workerId)
                 .orElseThrow(WorkRequestService::requestGone);
         String status = book(requestId, workerId, booking.customerId());
@@ -328,16 +406,17 @@ public class WorkRequestService {
         workRequestRepository.expireDispatches();
         workRequestRepository.takeAbsentWorkersOffline();
         for (Long requestId : workRequestRepository.findRequestsToDispatch()) {
-            int radiusKm = matching.radiusStartKm();
+            MatchingProperties limits = matching.get();
+            int radiusKm = limits.radiusStartKm();
             List<Long> asked = workRequestRepository.dispatchNextBatch(requestId, radiusKm);
-            while (asked.isEmpty() && radiusKm < matching.radiusMaxKm()) {
-                radiusKm += matching.radiusStepKm();
+            while (asked.isEmpty() && radiusKm < limits.radiusMaxKm()) {
+                radiusKm = Math.min(radiusKm + limits.radiusStepKm(), limits.radiusMaxKm());
                 asked = workRequestRepository.dispatchNextBatch(requestId, radiusKm);
             }
             // The open app finds the request by itself. This wakes a phone where it is closed.
             for (Long workerId : asked) {
                 pushService.send(workerId, "WORK_REQUEST", workRequestRepository.findArea(requestId), requestId,
-                        Duration.ofSeconds(matching.responseWindowSeconds()));
+                        Duration.ofSeconds(matching.get().responseWindowSeconds()));
             }
         }
     }
@@ -371,6 +450,19 @@ public class WorkRequestService {
 
     private String workerName(Booking booking) {
         return userRepository.findById(booking.workerId()).map(User::getFullName).orElse("");
+    }
+
+    /** For everything that starts something new. A suspended user can only finish what was agreed before. */
+    static User requireNotSuspended(UserRepository userRepository, Long userId, UserRole role) {
+        User user = requireActive(userRepository, userId, role);
+        if (userRepository.lockAndCheckSuspended(userId)) {
+            throw suspended();
+        }
+        return user;
+    }
+
+    static ApiException suspended() {
+        return new ApiException(HttpStatus.FORBIDDEN, "This account is suspended");
     }
 
     static User requireActive(UserRepository userRepository, Long userId, UserRole role) {

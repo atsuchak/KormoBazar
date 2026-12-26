@@ -6,16 +6,18 @@ import { SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { useCustomer } from "@/components/customer/CustomerProvider";
 import { KindFilter } from "@/components/customer/KindFilter";
 import { NearbyWorkers } from "@/components/customer/NearbyWorkers";
+import { NextBooking } from "@/components/customer/NextBooking";
 import { RequestRow } from "@/components/customer/RequestRow";
 import { GigCard } from "@/components/customer/WorkerCard";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { customerContent } from "@/data/customerContent";
 import { machineContent } from "@/data/machineContent";
-import { fetchNearbyGigs, hasDeadline, isOngoing, type GigCard as Gig } from "@/lib/api";
+import { fetchNearbyGigs, byUrgency, isOngoing, type GigCard as Gig } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
 
-const ONGOING_SHOWN = 3;
+/** Rows below the one that comes first. */
+const ONGOING_ROWS = 2;
 
 export default function CustomerHomePage() {
   const [lang] = useLanguage();
@@ -32,43 +34,47 @@ export default function CustomerHomePage() {
     return <LoadState failed={failed} onRetry={retry} />;
   }
 
-  // What the customer has to do within minutes comes first, then the next work.
-  const ongoing = requests
-    .filter((request) => !request.replacedBy && isOngoing(request))
-    .sort(
-      (a, b) =>
-        Number(hasDeadline(b.status)) - Number(hasDeadline(a.status)) || Date.parse(a.startAt) - Date.parse(b.startAt)
-    );
+  const ongoing = requests.filter((request) => !request.replacedBy && isOngoing(request)).sort(byUrgency);
   return (
-    <div className="flex flex-col gap-7">
-      {ongoing.length > 0 && (
-        <section aria-labelledby="ongoing-title">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="ongoing-title" className="text-xl font-semibold leading-8">
-              {copy.ongoing}
-            </h2>
-            <Link href="/requests" className={`flex h-11 items-center text-base ${TEXT_LINK}`}>
-              {copy.all}
-            </Link>
-          </div>
-          <ul className="mt-2 divide-y divide-ink/8 overflow-hidden rounded-2xl border border-ink/10 bg-white">
-            {ongoing.slice(0, ONGOING_SHOWN).map((request) => (
-              <RequestRow key={request.id} request={request} />
-            ))}
-          </ul>
-        </section>
-      )}
+    <NearbyWorkers hasSavedPlace={home.profile.location !== null} kind={kind}>
+      <div className={`grid items-start gap-8 lg:gap-12 ${ongoing.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
+        {ongoing.length > 0 && (
+          <section aria-labelledby="ongoing-title" className="min-w-0 lg:order-last">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="ongoing-title" className="text-[22px] font-semibold leading-8">
+                {copy.ongoing}
+              </h2>
+              <Link href="/requests" className={`flex h-11 items-center text-base ${TEXT_LINK}`}>
+                {copy.all}
+              </Link>
+            </div>
+            <div className="mt-2">
+              <NextBooking request={ongoing[0]} />
+            </div>
+            {ongoing.length > 1 && (
+              <ul className="mt-2 divide-y divide-ink/10 *:-mx-4 sm:*:mx-0">
+                {ongoing.slice(1, 1 + ONGOING_ROWS).map((request) => (
+                  <RequestRow key={request.id} request={request} />
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
-      <div className="flex flex-col gap-4">
-        <NearbyWorkers hasSavedPlace={home.profile.location !== null} kind={kind} />
-        <Link href="/marketplace?tab=equipment" className={`${SECONDARY_BUTTON} gap-2`}>
-          <Icon name="machine" className="h-6 w-6 text-emerald-800" />
-          {machineContent[lang].find}
-        </Link>
-        <KindFilter categories={home.categories} value={kind} onChange={setKind} colored />
-        <Services kind={kind} />
+        <div className="flex min-w-0 flex-col gap-6">
+          <KindFilter categories={home.categories} value={kind} onChange={setKind} />
+          <Link
+            href="/marketplace?tab=equipment"
+            className="flex h-16 items-center gap-3 border-y border-ink/10 text-lg font-medium transition-colors hover:bg-ink/3 focus-visible:outline-2 focus-visible:outline-emerald-700"
+          >
+            <Icon name="machine" className="h-7 w-7 text-emerald-800" />
+            <span className="flex-1">{machineContent[lang].find}</span>
+            <Icon name="next" className="h-5 w-5 text-ink-soft" />
+          </Link>
+          <Services kind={kind} />
+        </div>
       </div>
-    </div>
+    </NearbyWorkers>
   );
 }
 
@@ -101,7 +107,7 @@ function Services({ kind }: { kind: number | null }) {
   return (
     <section aria-labelledby="services-title">
       <div className="flex items-center justify-between gap-4">
-        <h2 id="services-title" className="text-xl font-semibold leading-8">
+        <h2 id="services-title" className="text-[22px] font-semibold leading-8">
           {copy.title}
         </h2>
         <Link href="/marketplace?tab=labor" className={`flex h-11 items-center text-base ${TEXT_LINK}`}>
@@ -109,16 +115,16 @@ function Services({ kind }: { kind: number | null }) {
         </Link>
       </div>
       {shown?.items.length === 0 && (
-        <div className="mt-2 rounded-2xl border border-ink/10 bg-white p-5">
+        <div className="mt-2 rounded-2xl border border-ink/10 bg-white p-5 text-center">
           <p className="text-lg font-medium">{copy.noGigs}</p>
           <p className="mt-1 text-base text-ink-soft">{copy.noGigsNote}</p>
-          <Link href={`/jobs/new${kind ? `?work=${kind}` : ""}`} className={`mt-3 inline-block text-base ${TEXT_LINK}`}>
+          <Link href={`/jobs/new${kind ? `?work=${kind}` : ""}`} className={`mx-auto mt-1 flex h-11 w-fit items-center text-base ${TEXT_LINK}`}>
             {nav.post}
           </Link>
         </div>
       )}
       {shown && shown.items.length > 0 && (
-        <ul className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="mt-2 grid gap-x-10 border-t border-ink/10 md:grid-cols-2">
           {shown.items.map((gig) => (
             <li key={gig.id}>
               <GigCard gig={gig} />

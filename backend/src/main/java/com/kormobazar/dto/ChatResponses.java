@@ -11,8 +11,10 @@ public final class ChatResponses {
 
     /** @param id the confirmed work request the chat belongs to, or a rental id with a minus
      *  @param machineName null for work
+     *  @param startAt when the work or the rental starts
      *  @param lastMessage null until someone writes */
-    public record Chat(Long id, Category category, String machineName, String otherName, Message lastMessage, int unread) {}
+    public record Chat(Long id, Category category, String machineName, String otherName, OffsetDateTime startAt,
+                       Message lastMessage, int unread) {}
 
     /** @param mine whether the receiver of this payload wrote the message */
     public record Message(Long id, boolean mine, String body, OffsetDateTime createdAt) {}

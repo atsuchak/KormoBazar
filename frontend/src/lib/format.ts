@@ -1,5 +1,5 @@
 import type { Language } from "@/data/landingContent";
-import type { WorkCategory } from "@/lib/api";
+import type { WorkCategory, WorkItem } from "@/lib/api";
 
 const locale = (lang: Language) => (lang === "bn" ? "bn-BD" : "en-GB");
 
@@ -40,6 +40,9 @@ export function categoryName(category: WorkCategory, lang: Language): string {
   return (lang === "bn" && category.nameBn) || category.name;
 }
 
+/** The name from the job post, otherwise the kind of work. */
+export const workName = (item: WorkItem, lang: Language) => item.jobTitle ?? categoryName(item.category, lang);
+
 /** "2026-12-24" in the user's own time zone, as date inputs use it. */
 export function toDateInput(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -59,6 +62,9 @@ export function dayAfter(day: string): string {
   date.setDate(date.getDate() + 1);
   return toDateInput(date);
 }
+
+/** The backend takes this many bookings in an hour, and every day is a booking. */
+export const MAX_BOOKING_DAYS = 10;
 
 /** Bookings can be made this far ahead. */
 export function lastBookingDay(): string {
@@ -93,7 +99,7 @@ export function formatTime(date: Date, lang: Language): string {
   return `${banglaDayPart(date.getHours())} ${hour}${minutes ? `:${pad.format(minutes)}` : "টা"}`;
 }
 
-function formatDay(date: Date, lang: Language): string {
+export function formatDay(date: Date, lang: Language): string {
   const today = new Date();
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   if (date.toDateString() === today.toDateString()) return lang === "bn" ? "আজ" : "Today";

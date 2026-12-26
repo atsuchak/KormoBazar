@@ -5,7 +5,10 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Field, FormError } from "@/components/auth/Field";
 import { CHOICE, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/auth/styles";
-import { Icon, TradeIcon } from "@/components/worker/icons";
+import { TEXT_AREA } from "@/components/shared/StatementForm";
+import { Dock } from "@/components/worker/Dock";
+import { Icon } from "@/components/worker/icons";
+import { TradeTile } from "@/components/worker/TradeTile";
 import { LoadState, PageTitle } from "@/components/worker/WorkerShell";
 import { workerContent } from "@/data/workerContent";
 import {
@@ -18,7 +21,7 @@ import {
   type Gig,
   type WorkerAccount,
 } from "@/lib/api";
-import { categoryName, toAsciiDigits } from "@/lib/format";
+import { categoryName, formatNumber, toAsciiDigits } from "@/lib/format";
 import { useGoBack } from "@/lib/back";
 import { useLanguage } from "@/lib/language";
 
@@ -110,74 +113,103 @@ function GigForm({ account, gig }: { account: WorkerAccount; gig?: Gig }) {
   };
 
   return (
-    <form onSubmit={save} noValidate className="flex flex-col gap-6 px-5 pb-6">
+    <form onSubmit={save} noValidate className="flex flex-col gap-9 px-5 pb-20 md:pb-6">
       <fieldset>
-        <legend className="mb-2 text-base font-medium">{copy.category}</legend>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Question number={1} as="legend">{copy.category}</Question>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
           {account.categories.map((category) => (
-            <label key={category.id} className={`${CHOICE} flex min-h-24 flex-col justify-between gap-2 p-3`}>
-              <input
-                type="radio"
-                name="category"
-                checked={categoryId === category.id}
-                onChange={() => setCategoryId(category.id)}
-                className="sr-only"
-              />
-              <TradeIcon trade={category.name} className="h-8 w-8 text-emerald-800" />
-              <span className="text-base font-medium leading-6">{categoryName(category, lang)}</span>
-            </label>
+            <TradeTile
+              key={category.id}
+              type="radio"
+              category={category}
+              checked={categoryId === category.id}
+              onChange={() => setCategoryId(category.id)}
+            />
           ))}
         </div>
       </fieldset>
 
-      <Field
-        id="gig-price"
-        label={copy.price}
-        inputMode="decimal"
-        value={price}
-        onChange={(value) => setPrice(toAsciiDigits(value))}
-        error={priceInvalid ? profile.errors.wage : undefined}
-        maxLength={8}
-      />
-      <fieldset>
-        <legend className="mb-2 text-base font-medium">{copy.unit}</legend>
-        <div className="flex gap-3">
-          {PRICE_UNITS.map((unit) => (
-            <label key={unit} className={`${CHOICE} flex h-13 flex-1 items-center justify-center text-base font-medium`}>
-              <input
-                type="radio"
-                name="unit"
-                checked={priceUnit === unit}
-                onChange={() => setPriceUnit(unit)}
-                className="sr-only"
-              />
-              {copy.units[unit]}
-            </label>
-          ))}
+      <section>
+        <Question number={2}>{copy.about}</Question>
+        <Field id="gig-title" label={copy.name} hint={copy.nameHint} value={title} onChange={setTitle} maxLength={150} />
+        <div className="mt-5">
+          <label htmlFor="gig-description" className="mb-2 block text-base font-medium">
+            {copy.description}
+          </label>
+          <textarea
+            id="gig-description"
+            rows={3}
+            maxLength={500}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className={TEXT_AREA}
+          />
         </div>
-      </fieldset>
+      </section>
 
-      <Field id="gig-title" label={copy.name} hint={copy.nameHint} value={title} onChange={setTitle} maxLength={150} />
-      <div>
-        <label htmlFor="gig-description" className="mb-2 block text-base font-medium">
-          {copy.description}
-        </label>
-        <textarea
-          id="gig-description"
-          rows={3}
-          maxLength={500}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-xl border border-ink/20 bg-white px-4 py-3 text-base text-ink outline-none transition-colors focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700"
-        />
-      </div>
+      <section>
+        <Question number={3}>{copy.price}</Question>
+        <div className="flex items-baseline gap-2 rounded-[22px] rounded-tr-[48px] border border-ink/15 bg-white px-5 py-3 has-focus:border-emerald-700 has-aria-invalid:border-red-600">
+          <span aria-hidden="true" className="text-[34px] font-semibold leading-[1.3]">
+            ৳
+          </span>
+          <input
+            id="gig-price"
+            aria-label={copy.price}
+            aria-invalid={priceInvalid ? true : undefined}
+            aria-describedby={priceInvalid ? "gig-price-note" : undefined}
+            inputMode="decimal"
+            maxLength={8}
+            placeholder="0"
+            value={price}
+            onChange={(e) => setPrice(toAsciiDigits(e.target.value))}
+            className="w-full min-w-0 scroll-mt-28 bg-transparent text-[34px] font-semibold leading-[1.3] tabular-nums outline-none placeholder:text-ink/30"
+          />
+        </div>
+        {priceInvalid && (
+          <p id="gig-price-note" className="mt-2 text-sm text-red-700">
+            {profile.errors.wage}
+          </p>
+        )}
+        <fieldset className="mt-5">
+          <legend className="mb-2 text-base font-medium">{copy.unit}</legend>
+          <div className="flex gap-2">
+            {PRICE_UNITS.map((unit) => (
+              <label key={unit} className={`${CHOICE} flex h-13 flex-1 items-center justify-center px-1 text-base font-medium`}>
+                <input
+                  type="radio"
+                  name="unit"
+                  checked={priceUnit === unit}
+                  onChange={() => setPriceUnit(unit)}
+                  className="sr-only"
+                />
+                {copy.units[unit]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </section>
 
-      <FormError message={status === "failed" ? profile.errors.failed : null} />
-      <button type="submit" disabled={status === "saving"} className={`${PRIMARY_BUTTON} h-16 text-lg`}>
-        {status === "saving" ? profile.saving : gig ? profile.save : copy.post}
-      </button>
+      <Dock className="flex flex-col gap-2">
+        <FormError message={status === "failed" ? profile.errors.failed : null} />
+        <button type="submit" disabled={status === "saving"} className={`${PRIMARY_BUTTON} rounded-[20px]!`}>
+          {status === "saving" ? profile.saving : gig ? profile.save : copy.post}
+        </button>
+      </Dock>
       {gig && <DeleteGig id={gig.id} onDeleted={goBack} />}
     </form>
+  );
+}
+
+function Question({ number, as: Tag = "h2", children }: { number: number; as?: "h2" | "legend"; children: string }) {
+  const [lang] = useLanguage();
+  return (
+    <Tag className="mb-4 flex items-center gap-3 text-[22px] font-semibold leading-8">
+      <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[14px] bg-lagoon-tint text-lg text-lagoon-deep tabular-nums">
+        {formatNumber(number, lang)}
+      </span>
+      {children}
+    </Tag>
   );
 }
 
@@ -223,7 +255,7 @@ function DeleteGig({ id, onDeleted }: { id: number; onDeleted: () => void }) {
       <p className="mb-4 mt-1 text-base leading-6 text-ink-soft">{copy.removeNote}</p>
       <FormError message={failed ? copy.removeFailed : null} />
       <div className="mt-3 flex gap-3">
-        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={`${SECONDARY_BUTTON} px-2!`}>
+        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={`${SECONDARY_BUTTON} px-2! max-md:scroll-mb-48`}>
           {copy.removeNo}
         </button>
         <button

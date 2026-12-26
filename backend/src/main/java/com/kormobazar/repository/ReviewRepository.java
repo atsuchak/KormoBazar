@@ -20,12 +20,12 @@ public class ReviewRepository {
     public List<PendingReview> findPending(Long userId) {
         return jdbcTemplate.query("""
                 SELECT r.id, u.full_name, u.profile_image_url, r.status = 'COMPLETED' AS completed, %s,
-                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn
+                       c.id AS category_id, c.name AS category_name, c.name_bn AS category_name_bn, c.icon AS category_icon
                 FROM work_requests r
                 JOIN categories c ON c.id = r.category_id
                 JOIN users u ON u.id = CASE WHEN r.customer_id = ? THEN r.assigned_worker_id ELSE r.customer_id END
                 WHERE (r.customer_id = ? OR r.assigned_worker_id = ?)
-                  AND ((r.status = 'CONFIRMED' AND r.completion_submitted_by <> ?)
+                  AND ((r.status = 'CONFIRMED' AND r.completion_submitted_by <> ? AND r.disputed_at IS NULL)
                     OR (r.status = 'COMPLETED' AND r.completed_at > NOW() - INTERVAL '7 days' AND u.is_active
                       AND NOT EXISTS (SELECT 1 FROM reviews v WHERE v.request_id = r.id AND v.reviewer_id = ?)))
                 ORDER BY completed, r.completed_at DESC

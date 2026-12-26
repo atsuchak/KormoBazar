@@ -4,13 +4,16 @@ import com.kormobazar.config.PushProperties;
 import com.kormobazar.dto.PushDtos.PushKey;
 import com.kormobazar.dto.PushDtos.PushMessage;
 import com.kormobazar.dto.PushDtos.Subscribe;
+import com.kormobazar.dto.NotificationResponses.Notification;
 import com.kormobazar.exception.ApiException;
+import com.kormobazar.repository.AnnouncementRepository.Notice;
 import com.kormobazar.repository.PushRepository;
 import com.kormobazar.repository.PushRepository.Subscription;
 import com.nimbusds.jose.util.Base64URL;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -64,13 +67,27 @@ public class PushService {
     /** Best effort in the background. The push service drops the message when the phone stays off longer than keepFor. */
     @Async
     public void send(Long userId, String type, String subject, Long linkId, Duration keepFor) {
+        deliver(userId, type, subject, subject, linkId, keepFor);
+    }
+
+    /** One after the other on a single thread, so many of them do not hold up the news about work. */
+    @Async
+    public CompletableFuture<Void> sendAnnouncement(List<Notice> notices, Duration keepFor) {
+        for (Notice notice : notices) {
+            Notification news = notice.notification();
+            deliver(notice.userId(), news.type().name(), news.subject(), news.subjectEn(), news.linkId(), keepFor);
+        }
+        return CompletableFuture.completedFuture(null);
+    }
+
+    private void deliver(Long userId, String type, String subject, String subjectEn, Long linkId, Duration keepFor) {
         if (!push.isConfigured()) {
             return;
         }
         for (Subscription browser : pushRepository.find(userId)) {
             try {
                 byte[] message = jsonMapper.writeValueAsBytes(
-                        new PushMessage(type, subject, linkId, browser.worker(), browser.lang()));
+                        new PushMessage(type, "en".equals(browser.lang()) ? subjectEn : subject, linkId, browser.worker(), browser.lang()));
                 int status = client.send(browser, message, keepFor);
                 if (status == 404 || status == 410) {
                     pushRepository.delete(userId, browser.endpoint());

@@ -49,13 +49,13 @@ export default function CustomerProfilePage() {
       <div className="lg:hidden">
         <BackLink href="/more" />
       </div>
-      <h1 className="text-[28px] font-semibold leading-10">{copy.title}</h1>
-      <div className="mt-4 grid items-start gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-ink/10 bg-white p-5 sm:p-6">
+      <h1 className="text-[30px] font-semibold leading-[1.3]">{copy.title}</h1>
+      <div className="mt-6 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-16">
+        <section>
           <AccountPhoto profile={profile} onChange={save} />
           <PersonalForm profile={profile} onSaved={save} />
         </section>
-        <section className="divide-y divide-ink/8 rounded-2xl border border-ink/10 bg-white px-5 py-1 sm:px-6">
+        <section className="divide-y divide-ink/10 border-y border-ink/10">
           <AccountArea profile={profile} onChange={save} />
           <AccountEmail profile={profile} />
         </section>

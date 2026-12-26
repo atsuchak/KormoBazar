@@ -3,9 +3,10 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/auth/Field";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { LEAVE, PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { Calendar } from "@/components/customer/Calendar";
 import { useCustomer } from "@/components/customer/CustomerProvider";
+import { Dropdown } from "@/components/shared/Dropdown";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { customerContent } from "@/data/customerContent";
 import { ApiError, cancelJobPost, fetchJobPosts, rescheduleJobPost, type JobPost } from "@/lib/api";
@@ -61,24 +62,19 @@ export function JobTimeForm({ job, onDone }: { job: JobPost; onDone?: () => void
     <div className="flex flex-col gap-4">
       <p className="text-base leading-6 text-ink-soft">{copy.unfilledNote(formatNumber(job.workersLeft, lang))}</p>
       <div role="group" aria-label={form.day}>
-        <Calendar value={day} onChange={setDay} min={firstDay} max={lastBookingDay()} />
+        <Calendar value={[day]} onChange={([picked]) => setDay(picked)} min={firstDay} max={lastBookingDay()} />
       </div>
       <div>
-        <label htmlFor={`job-time-${job.id}`} className="mb-2 block text-base font-medium">
+        <label id={`job-time-${job.id}-label`} htmlFor={`job-time-${job.id}`} className="mb-2 block text-base font-medium">
           {form.time}
         </label>
-        <select
+        <Dropdown
           id={`job-time-${job.id}`}
+          labelledBy={`job-time-${job.id}-label job-time-${job.id}`}
           value={chosen}
-          onChange={(e) => setStart(e.target.value)}
-          className="h-13 w-full rounded-xl border border-ink/20 bg-white px-4 text-base outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700"
-        >
-          {starts.map((value) => (
-            <option key={value} value={value}>
-              {formatTime(new Date(value), lang)}
-            </option>
-          ))}
-        </select>
+          onChange={setStart}
+          options={starts.map((value) => ({ value, label: formatTime(new Date(value), lang) }))}
+        />
       </div>
       {day > today && home && (
         <p className="rounded-xl bg-amber-100 px-4 py-3 text-base leading-6 text-amber-950">
@@ -93,7 +89,7 @@ export function JobTimeForm({ job, onDone }: { job: JobPost; onDone?: () => void
         type="button"
         disabled={busy}
         onClick={() => void run(() => cancelJobPost(job.id))}
-        className={`${SECONDARY_BUTTON} border-red-700/40! text-red-800!`}
+        className={LEAVE}
       >
         {copy.close}
       </button>
@@ -157,7 +153,7 @@ function JobTimeDialog({ job, onClose }: { job: JobPost; onClose: () => void }) 
       className="mx-0 mb-0 mt-auto w-full max-w-none rounded-t-[28px] bg-white text-ink backdrop:bg-ink/50 sm:m-auto sm:max-w-md sm:rounded-2xl"
     >
       <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6">
-        <h2 id="job-time-title" className="text-xl font-semibold leading-8">
+        <h2 id="job-time-title" className="text-[22px] font-semibold leading-8">
           {copy.unfilledTitle}
         </h2>
         <p className="mb-3 text-base font-medium leading-6 [overflow-wrap:anywhere]">{job.title}</p>

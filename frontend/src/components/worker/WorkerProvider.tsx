@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import type { WorkerCopy } from "@/data/workerContent";
-import { fetchWorkerHome, type WorkerHome } from "@/lib/api";
+import { fetchWorkerAccount, fetchWorkerHome, type UserProfileData, type WorkerHome } from "@/lib/api";
 
 // shortcut: polls while the app is open, a locked phone gets nothing. Add web push when the user approves it.
 const POLL_MS = 4000;
@@ -15,6 +15,9 @@ interface WorkerState {
   home: WorkerHome | null;
   /** When `home` arrived, so countdowns can run between polls. */
   receivedAt: number;
+  /** Name and photo for the frame. Null until loaded. */
+  profile: UserProfileData | null;
+  setProfile: (profile: UserProfileData) => void;
   connectionLost: boolean;
   busy: boolean;
   notice: NoticeKey | null;
@@ -39,10 +42,18 @@ export function WorkerProvider({ children }: { children: ReactNode }) {
   });
   const [connectionLost, setConnectionLost] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [notice, setNotice] = useState<NoticeKey | null>(null);
   // A poll that started before an action must not overwrite the action's result.
   const actions = useRef(0);
   const running = useRef(false);
+
+  useEffect(() => {
+    // Without it the frame shows a plain icon instead of the photo.
+    fetchWorkerAccount()
+      .then((account) => setProfile(account.profile))
+      .catch(() => undefined);
+  }, []);
 
   const refresh = useCallback(() => {
     if (running.current) return;
@@ -89,7 +100,7 @@ export function WorkerProvider({ children }: { children: ReactNode }) {
   }, [refresh, waiting, version]);
 
   return (
-    <WorkerContext.Provider value={{ ...snapshot, connectionLost, busy, notice, setNotice, refresh, run }}>
+    <WorkerContext.Provider value={{ ...snapshot, profile, setProfile, connectionLost, busy, notice, setNotice, refresh, run }}>
       {children}
     </WorkerContext.Provider>
   );
