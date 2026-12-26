@@ -14,6 +14,7 @@ import com.kormobazar.repository.AdminPaymentRepository;
 import com.kormobazar.repository.AdminPaymentRepository.InReview;
 import com.kormobazar.repository.AppealRepository;
 import com.kormobazar.repository.AuditRepository;
+import com.kormobazar.repository.ContactRepository;
 import com.kormobazar.repository.DamageRepository;
 import com.kormobazar.repository.DisputeRepository;
 import com.kormobazar.repository.OwnerAppealRepository;
@@ -37,6 +38,7 @@ public class AdminPaymentService {
     private final DamageRepository damageRepository;
     private final OwnerAppealRepository ownerAppealRepository;
     private final RentalRepository rentalRepository;
+    private final ContactRepository contactRepository;
     private final PayoutService payouts;
     private final NotificationService notifications;
 
@@ -49,6 +51,7 @@ public class AdminPaymentService {
             DamageRepository damageRepository,
             OwnerAppealRepository ownerAppealRepository,
             RentalRepository rentalRepository,
+            ContactRepository contactRepository,
             PayoutService payouts,
             NotificationService notifications
     ) {
@@ -60,6 +63,7 @@ public class AdminPaymentService {
         this.damageRepository = damageRepository;
         this.ownerAppealRepository = ownerAppealRepository;
         this.rentalRepository = rentalRepository;
+        this.contactRepository = contactRepository;
         this.payouts = payouts;
         this.notifications = notifications;
     }
@@ -87,7 +91,8 @@ public class AdminPaymentService {
     public Counts getCounts() {
         return new Counts(paymentRepository.countInReview(), reportRepository.countOpen(),
                 disputeRepository.countOpen(), appealRepository.countOpen(),
-                damageRepository.countOpen(), ownerAppealRepository.countOpen(), rentalRepository.countNotBack());
+                damageRepository.countOpen(), ownerAppealRepository.countOpen(), rentalRepository.countNotBack(),
+                contactRepository.countOpen());
     }
 
     /** Everything that arrived goes back, also when it is not the amount the app asked for. */

@@ -26,7 +26,13 @@ const NAV: { group: string; links: NavLink[] }[] = [
       { href: "/admin/hints", label: "Suspicious activity", icon: "help" },
     ],
   },
-  { group: "People", links: [{ href: "/admin/users", label: "Users", icon: "profile" }] },
+  {
+    group: "People",
+    links: [
+      { href: "/admin/users", label: "Users", icon: "profile" },
+      { href: "/admin/contacts", label: "Call requests", icon: "phone", count: "contactRequests" },
+    ],
+  },
   {
     group: "Cases",
     links: [

@@ -152,13 +152,13 @@ public final class AdminDtos {
 
     /** Open items for the sidebar. */
     public record Counts(int paymentsToReview, int reports, int disputes, int appeals, int damageClaims, int ownerAppeals,
-                         int notBack) {}
+                         int notBack, int contactRequests) {}
 
     public enum AuditAction {
         WARN, SUSPEND, END_SUSPENSION, NOTE, ADMIN_ACCESS, REFUND_PAYMENT, CLOSE_PAYMENT,
         CLOSE_REPORT, READ_CHAT, HIDE_CONTENT, SHOW_CONTENT, DECIDE_DISPUTE, DECIDE_APPEAL, ADD_CATEGORY, EDIT_CATEGORY,
         CHANGE_SETTINGS, SEND_ANNOUNCEMENT, CHECK_HINT, EXPORT_DATA, DECIDE_DAMAGE, DECIDE_OWNER_APPEAL,
-        REMIND_RENTER
+        REMIND_RENTER, CALL_VISITOR
     }
 
     /** @param targetName null when the target no longer exists */

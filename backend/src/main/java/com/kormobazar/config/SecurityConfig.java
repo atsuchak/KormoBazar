@@ -57,7 +57,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/ws").permitAll()
                         // SSLCommerz cannot sign in. Every payment is checked with the gateway, see PaymentService.
                         .requestMatchers(HttpMethod.POST, "/api/payments/sslcommerz/*").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/profile/verify-email").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/profile/verify-email", "/api/contact-requests").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/marketplace", "/api/machines", "/api/machines/photos/*").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))

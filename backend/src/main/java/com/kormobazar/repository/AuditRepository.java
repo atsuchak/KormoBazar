@@ -23,6 +23,7 @@ public class AuditRepository {
     public static final String DAMAGE_CLAIM = "DAMAGE_CLAIM";
     public static final String OWNER_APPEAL = "OWNER_APPEAL";
     public static final String RENTAL = "RENTAL";
+    public static final String CONTACT_REQUEST = "CONTACT_REQUEST";
 
     /** These two are not one thing of many, so their target id is 0. */
     public static final String SETTINGS = "SETTINGS";

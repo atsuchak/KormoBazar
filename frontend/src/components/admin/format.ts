@@ -38,6 +38,7 @@ export const ACTIONS: Record<AuditEntry["action"], string> = {
   DECIDE_DAMAGE: "Damage claim decided",
   DECIDE_OWNER_APPEAL: "Owner appeal decided",
   REMIND_RENTER: "Renter reminded",
+  CALL_VISITOR: "Visitor called",
 };
 
 /** The backend words its refusals for people, everything else is a connection or server problem. */
