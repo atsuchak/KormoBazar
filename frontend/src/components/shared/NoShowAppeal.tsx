@@ -37,7 +37,7 @@ export function NoShowAppeal({ of, id, optional }: NoShowAppealProps) {
     return <LoadState failed={error !== null} onRetry={load} />;
   }
   return (
-    <section className="rounded-2xl border border-ink/10 bg-white p-4 text-base leading-6">
+    <section className={`text-base leading-6 ${optional ? "rounded-2xl border border-ink/10 bg-white p-4" : ""}`}>
       {!optional && (
         <div className="mb-4 border-b border-ink/10 pb-4">
           <p className="text-lg font-semibold leading-7 [overflow-wrap:anywhere]">{appeal.title}</p>

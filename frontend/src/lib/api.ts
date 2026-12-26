@@ -324,6 +324,8 @@ export interface WorkRequest {
   autoAccepted: boolean;
   /** Taka to pay, only while AWAITING_PAYMENT. */
   advanceAmount: number;
+  /** Days in the same state that were booked together and share the advance, this one included. 0 for a single day. */
+  sharedDays: number;
   /** Who says that the work is done, while the other side has not answered yet. */
   completionBy: "CUSTOMER" | "WORKER" | null;
   /** The confirmed work can still be cancelled. */
@@ -379,6 +381,10 @@ export function hasDeadline(status: WorkRequest["status"]): boolean {
   return status === "OPEN" || status === "HELD" || status === "AWAITING_PAYMENT";
 }
 
+/** For sorting: what the customer has to do within minutes comes first, then the next work. */
+export const byUrgency = (a: WorkRequest, b: WorkRequest) =>
+  Number(hasDeadline(b.status)) - Number(hasDeadline(a.status)) || Date.parse(a.startAt) - Date.parse(b.startAt);
+
 export interface IncomingRequest {
   id: number;
   category: WorkCategory;
@@ -429,7 +435,7 @@ export type CancelReason =
 
 export interface WorkItem {
   id: number;
-  status: "REQUESTED" | "HELD" | "AWAITING_PAYMENT" | "CONFIRMED" | "COMPLETED";
+  status: "REQUESTED" | "HELD" | "AWAITING_PAYMENT" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
   category: WorkCategory;
   note: string | null;
   offerAmount: number;
@@ -450,6 +456,9 @@ export interface WorkItem {
   /** Once one side says that the work is done. */
   bill: Bill | null;
   help: WorkRequest["help"];
+  cancelledBy: WorkRequest["cancelledBy"];
+  /** What the customer called the work in the job post, null without a post. */
+  jobTitle: string | null;
 }
 
 /** A booking with its customer, for the worker to decide on. */
@@ -499,6 +508,9 @@ export interface JobItem {
   startAt: string;
   endAt: string;
   applied: boolean;
+  customerImageUrl: string | null;
+  /** This worker had the job and cancelled it. Applying again is possible. */
+  withdrawn: boolean;
 }
 
 /** The point is rounded, it is not the customer's exact address. */
@@ -513,12 +525,6 @@ export interface JobMapData {
   /** Nearest first. */
   jobs: MapJob[];
   hotZones: { latitude: number; longitude: number; radiusMeters: number; jobCount: number }[];
-}
-
-export interface WorkerOverview {
-  upcomingWork: number;
-  pendingApplications: number;
-  activeGigs: number;
 }
 
 export const PRICE_UNITS = ["HOURLY", "DAILY", "FIXED"] as const;
@@ -540,13 +546,22 @@ export type GigPayload = Omit<Gig, "id" | "category" | "hiddenReason"> & { categ
 
 export interface JobApplication {
   id: number;
+  jobPostId: number;
   status: "PENDING" | "ACCEPTED" | "REJECTED";
   title: string;
+  description: string | null;
   category: WorkCategory;
   wage: number;
   area: string;
   startAt: string;
   endAt: string;
+  customerImageUrl: string | null;
+  /** For an accepted application, also after someone else cancelled the booking. */
+  bookingId: number | null;
+  /** The worker cancelled the booking and may apply again. */
+  withdrawn: boolean;
+  /** The post still takes workers. */
+  open: boolean;
 }
 
 export interface WorkList {
@@ -704,6 +719,8 @@ export interface Chat {
   /** Null for work. */
   machineName: string | null;
   otherName: string;
+  /** When the work or the rental starts. */
+  startAt: string;
   lastMessage: ChatMessage | null;
   unread: number;
 }
@@ -839,6 +856,11 @@ export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
   return data.user;
 }
 
+/** A visitor without an account wants a call. */
+export async function askForCall(phone: string, question: string): Promise<void> {
+  await requestJson("/api/contact-requests", { method: "POST", body: JSON.stringify({ phone, question }) });
+}
+
 /** Succeeds for every address, only an admin gets a code. */
 export async function requestAdminCode(email: string): Promise<void> {
   await requestJson("/api/auth/admin/code", { method: "POST", body: JSON.stringify({ email }) });
@@ -927,6 +949,14 @@ export function createWorkRequest(payload: WorkRequestPayload): Promise<{ id: nu
   return requestJson<{ id: number }>("/api/customer/work-requests", {
     method: "POST",
     body: JSON.stringify(payload),
+  }, true);
+}
+
+/** The same work on more days, for as long as on the first. Books all or none, with one advance. */
+export function createWorkDays(work: WorkRequestPayload, otherStarts: string[]): Promise<{ id: number }> {
+  return requestJson<{ id: number }>("/api/customer/work-requests/days", {
+    method: "POST",
+    body: JSON.stringify({ work, otherStarts }),
   }, true);
 }
 
@@ -1183,7 +1213,7 @@ export function updateWorkerAccount(payload: UpdateWorkerPayload): Promise<Worke
   }, true);
 }
 
-/** A null category means all kinds of work. */
+/** A null category means all kinds of work. `hideApplied` also puts the latest posts first. */
 export function fetchJobs(
   page: number,
   category: number | null = null,
@@ -1201,10 +1231,6 @@ export function fetchJobMap(point: GeoPoint | null): Promise<JobMapData> {
 /** Rounded to about 100 m, exact enough for a map and kinder in server logs. */
 function pointQuery(point: GeoPoint | null): string {
   return point ? `?latitude=${point.latitude.toFixed(3)}&longitude=${point.longitude.toFixed(3)}` : "";
-}
-
-export function fetchWorkerOverview(): Promise<WorkerOverview> {
-  return requestJson<WorkerOverview>("/api/worker/overview", undefined, true);
 }
 
 export function fetchGigs(): Promise<Gig[]> {
@@ -1632,7 +1658,8 @@ export interface AuditEntry {
     | "EXPORT_DATA"
     | "DECIDE_DAMAGE"
     | "DECIDE_OWNER_APPEAL"
-    | "REMIND_RENTER";
+    | "REMIND_RENTER"
+    | "CALL_VISITOR";
   targetType: string;
   targetId: number;
   targetName: string | null;
@@ -1651,6 +1678,19 @@ export interface AdminCounts {
   damageClaims: number;
   ownerAppeals: number;
   notBack: number;
+  contactRequests: number;
+}
+
+/** A visitor of the landing page who wants a call. */
+export interface AdminContactRequest {
+  id: number;
+  phone: string;
+  question: string | null;
+  createdAt: string;
+  /** Null while nobody has called, like the two below. */
+  calledBy: string | null;
+  calledAt: string | null;
+  note: string | null;
 }
 
 export interface AdminReport {

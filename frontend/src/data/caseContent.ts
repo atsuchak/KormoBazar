@@ -3,7 +3,7 @@ import type { MyAppeal, ReportReason } from "@/lib/api";
 
 const bn = {
   report: {
-    button: "রিপোর্ট করুন",
+    button: "রিপোর্ট",
     title: "কী সমস্যা?",
     note: "আপনার নাম কাউকে জানানো হবে না।",
     chatNote: "কর্মবাজার এই চ্যাটের শেষ মেসেজগুলো পড়তে পারবে।",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SECONDARY_BUTTON } from "@/components/auth/styles";
+import { SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { StatementForm } from "@/components/shared/StatementForm";
 import { caseContent } from "@/data/caseContent";
 import { askForHelp, type WorkRequest } from "@/lib/api";
@@ -15,10 +15,12 @@ interface AdminHelpProps {
   help: WorkRequest["help"];
   /** Loads the work again. */
   onSent: () => Promise<void> | void;
+  /** Asks with a text button, where the main action stands somewhere else. */
+  quiet?: boolean;
 }
 
 /** For two sides who do not agree that the work is done: ask an admin, or tell the own side. */
-export function AdminHelp({ requestId, help, onSent }: AdminHelpProps) {
+export function AdminHelp({ requestId, help, onSent, quiet }: AdminHelpProps) {
   const [lang] = useLanguage();
   const copy = caseContent[lang].help;
   const [asking, setAsking] = useState(false);
@@ -43,7 +45,7 @@ export function AdminHelp({ requestId, help, onSent }: AdminHelpProps) {
   }
   if (!asking) {
     return (
-      <button type="button" onClick={() => setAsking(true)} className={`${SECONDARY_BUTTON} mt-3`}>
+      <button type="button" onClick={() => setAsking(true)} className={quiet ? `mx-auto flex h-12 items-center px-4 text-base ${TEXT_LINK}` : `${SECONDARY_BUTTON} mt-3`}>
         {copy.button}
       </button>
     );

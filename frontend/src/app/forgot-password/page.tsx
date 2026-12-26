@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Field, FormError } from "@/components/auth/Field";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
+import { PRIMARY_BUTTON, QUIET_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { authContent, type AuthCopy } from "@/data/authContent";
 import { ApiError, isValidEmail, requestPasswordReset, resetPassword } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
@@ -77,7 +77,7 @@ function Step({ token }: { token: string | null }) {
           {token ? forgot.saved : forgot.sent}
         </p>
       ) : (
-        <form onSubmit={handleSubmit} noValidate className="mb-4 flex flex-col gap-5">
+        <form onSubmit={handleSubmit} noValidate className="mb-3 flex flex-col gap-5">
           {!token && <p className="text-base leading-7 text-ink-soft">{forgot.body}</p>}
           <Field
             id="reset-value"
@@ -101,7 +101,7 @@ function Step({ token }: { token: string | null }) {
           </button>
         </form>
       )}
-      <Link href="/login" className={SECONDARY_BUTTON}>
+      <Link href="/login" className={done ? PRIMARY_BUTTON : QUIET_BUTTON}>
         {forgot.back}
       </Link>
     </AuthShell>

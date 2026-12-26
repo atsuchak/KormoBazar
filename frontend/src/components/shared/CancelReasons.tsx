@@ -61,7 +61,7 @@ export function CancelReasons({ reasons, keepLabel, cancelLabel, busy, onKeep, o
 
   return (
     <>
-      <fieldset disabled={busy}>
+      <fieldset data-cancel disabled={busy}>
         <legend className="mb-3 text-base font-medium leading-6">{copy.why}</legend>
         <div className="flex flex-col gap-2">
           {[...reasons, "OTHER" as const].map((value) => (

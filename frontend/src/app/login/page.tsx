@@ -83,18 +83,19 @@ export default function LoginPage() {
           error={invalid.password && errors[invalid.password]}
           autoComplete="current-password"
         />
+        <Link
+          href="/forgot-password"
+          className={`-my-3 flex h-11 w-fit items-center self-end rounded-lg text-base focus-visible:outline-2 focus-visible:outline-emerald-700 ${TEXT_LINK}`}
+        >
+          {signIn.forgot}
+        </Link>
         <FormError message={formError && errors[formError]} />
         <button type="submit" disabled={loading} className={PRIMARY_BUTTON}>
           {loading ? signIn.submitting : signIn.submit}
         </button>
       </form>
 
-      <p className="mt-5">
-        <Link href="/forgot-password" className={TEXT_LINK}>
-          {signIn.forgot}
-        </Link>
-      </p>
-      <p className="mt-8 border-t border-ink/10 pt-6 text-ink-soft">
+      <p className="mt-8 border-t border-ink/10 pt-6 text-center text-ink-soft">
         {signIn.noAccount}{" "}
         <Link href="/signup" className={TEXT_LINK}>
           {signIn.signUpLink}

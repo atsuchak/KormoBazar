@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent, type ReactNode } from "react";
 import { Field, FormError } from "@/components/auth/Field";
 import { PRIMARY_BUTTON, TEXT_LINK } from "@/components/auth/styles";
 import { LocationPickerMap } from "@/components/profile/LocationPickerMap";
@@ -13,8 +13,16 @@ import type { GeoPoint } from "@/lib/location";
 
 type ErrorKey = keyof WorkerCopy["profile"]["errors"];
 
-export function AccountPhoto({ profile, onChange }: { profile: UserProfileData; onChange: (profile: UserProfileData) => void }) {
+interface AccountPhotoProps {
+  profile: UserProfileData;
+  onChange: (profile: UserProfileData) => void;
+  /** What stands next to the photo, above the link that changes it. */
+  children?: ReactNode;
+}
+
+export function AccountPhoto({ profile, onChange, children }: AccountPhotoProps) {
   const [lang] = useLanguage();
+  const id = useId();
   const copy = workerContent[lang].profile;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
@@ -39,19 +47,26 @@ export function AccountPhoto({ profile, onChange }: { profile: UserProfileData; 
   };
 
   return (
-    <div className="mb-6">
-      <label className="flex w-fit cursor-pointer items-center gap-4 rounded-xl has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-emerald-700">
-        <span className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-emerald-100 text-emerald-800">
-          {profile.profileImageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- stored as a data URL
-            <img src={profile.profileImageUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <Icon name="camera" className="h-8 w-8" />
-          )}
-        </span>
-        <span className={TEXT_LINK}>{saving ? copy.saving : copy.photo}</span>
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={upload} className="sr-only" />
-      </label>
+    <div className={children ? "" : "mb-6"}>
+      <div className="flex items-center gap-4">
+        <label className="relative shrink-0 cursor-pointer rounded-2xl has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-emerald-700">
+          <span className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-emerald-100 text-emerald-800">
+            {profile.profileImageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- stored as a data URL
+              <img src={profile.profileImageUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <Icon name="camera" className="h-8 w-8" />
+            )}
+          </span>
+          <input id={id} type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={upload} className="sr-only" />
+        </label>
+        <div className="min-w-0">
+          {children}
+          <label htmlFor={id} className={`flex h-11 w-fit cursor-pointer items-center ${TEXT_LINK}`}>
+            {saving ? copy.saving : copy.photo}
+          </label>
+        </div>
+      </div>
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {copy.errors[error]}
@@ -92,7 +107,7 @@ export function AccountArea({ profile, onChange }: { profile: UserProfileData; o
     <section className="py-4">
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-base font-medium">{copy.area}</h2>
+          <h3 className="text-base font-medium">{copy.area}</h3>
           <p className="line-clamp-2 text-base text-ink-soft">{profile.address ?? copy.areaEmpty}</p>
         </div>
         {!open && (
@@ -140,7 +155,7 @@ export function AccountEmail({ profile }: { profile: UserProfileData }) {
   return (
     <section className="flex items-center justify-between gap-4 py-4">
       <div className="min-w-0">
-        <h2 className="text-base font-medium">{copy.email}</h2>
+        <h3 className="text-base font-medium">{copy.email}</h3>
         <p className="truncate text-base text-ink-soft">{profile.email}</p>
         {status === "failed" && (
           <p role="alert" className="text-sm text-red-700">

@@ -33,10 +33,33 @@ const DOTS_IN_FIRST_VIEW = 5;
 /** Dots this close to the tapped one count as tapped too, since they overlap when zoomed out. */
 const TAP_RADIUS_PX = 24;
 
+const CREDIT_SHOWN_MS = 5000;
+
+/**
+ * Folds the source of the map into a small "i" after a moment. OpenStreetMap allows that, but not leaving it out.
+ * See https://osmfoundation.org/wiki/Licence/Attribution_Guidelines
+ */
+function foldCredit(L: typeof LeafletNS, map: LeafletNS.Map) {
+  const credit = map.attributionControl.setPrefix(false).getContainer();
+  if (!credit?.parentElement) return;
+  const fold = document.createElement("details");
+  fold.className = "map-credit leaflet-control";
+  fold.open = true;
+  const button = document.createElement("summary");
+  button.textContent = "i";
+  button.setAttribute("aria-label", "© OpenStreetMap");
+  credit.parentElement.append(fold);
+  fold.append(button, credit);
+  L.DomEvent.disableClickPropagation(fold);
+  setTimeout(() => (fold.open = false), CREDIT_SHOWN_MS);
+}
+
 export interface PointMapProps<T extends GeoPoint> {
   center: GeoPoint;
   /** Leaves out the dot at the center, for maps that are not about the user's own place. */
   hideCenter?: boolean;
+  /** Pixels at the top that something else covers. */
+  coveredTop?: number;
   /** Nearest first. */
   points: T[];
   /** Busy areas, drawn as orange circles. */
@@ -47,6 +70,8 @@ export interface PointMapProps<T extends GeoPoint> {
   dotLabel: string;
   /** Draws pins with the picture and color of a trade instead of dots. Each trade gets its own pin. */
   pinOf?: (point: T) => { trade: string; label: string };
+  /** For a map with other things over its bottom and right side. */
+  embedded?: boolean;
   /** Gets every point at or right beside the tapped dot. */
   onSelect?: (points: T[]) => void;
 }
@@ -55,11 +80,13 @@ export interface PointMapProps<T extends GeoPoint> {
 export function PointMap<T extends GeoPoint>({
   center,
   hideCenter = false,
+  coveredTop = 0,
   points,
   zones,
   path,
   dotLabel,
   pinOf,
+  embedded = false,
   onSelect,
 }: PointMapProps<T>) {
   const [lang] = useLanguage();
@@ -83,6 +110,8 @@ export function PointMap<T extends GeoPoint>({
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       }).addTo(map);
+
+      foldCredit(L, map);
 
       for (const zone of zones ?? []) {
         L.circle([zone.latitude, zone.longitude], {
@@ -160,11 +189,17 @@ export function PointMap<T extends GeoPoint>({
       .map(({ here: [first] }): [number, number] => [first.latitude, first.longitude]);
     // Only once per map, so later points do not move a map the user has zoomed or dragged.
     if (nearest.length > 0 && fittedPoints.current !== map) {
-      map.fitBounds([[center.latitude, center.longitude], ...nearest], { padding: [32, 48], maxZoom: 14 });
+      map.fitBounds([[center.latitude, center.longitude], ...nearest], {
+        paddingTopLeft: [32, 48 + coveredTop],
+        paddingBottomRight: [embedded ? 72 : 32, embedded ? 112 : 48],
+        maxZoom: 14,
+        // An animation would still run after the map is gone when the user leaves at once.
+        animate: false,
+      });
       fittedPoints.current = map;
     }
     return () => void layer.remove();
-  }, [view, center, points, dotLabel, pinOf, lang, onSelect]);
+  }, [view, center, coveredTop, points, dotLabel, pinOf, embedded, lang, onSelect]);
 
   useEffect(() => {
     if (!view || alive.current !== view.map || !path) return;
@@ -179,10 +214,17 @@ export function PointMap<T extends GeoPoint>({
     });
     const layer = L.layerGroup([line, L.circleMarker(points[0], ME_DOT)]).addTo(map);
     // Only once per map, so a user who has zoomed in keeps that view while moving.
-    if (fitted.current !== map) map.fitBounds(line.getBounds(), { padding: [32, 32], maxZoom: 17 });
+    if (fitted.current !== map) {
+      map.fitBounds(line.getBounds(), {
+        paddingTopLeft: [32, 32 + coveredTop],
+        paddingBottomRight: [embedded ? 72 : 32, embedded ? 112 : 32],
+        maxZoom: 17,
+        animate: false,
+      });
+    }
     fitted.current = map;
     return () => void layer.remove();
-  }, [view, path]);
+  }, [view, path, coveredTop, embedded]);
 
   // Map controls use high z-index values, "isolate" keeps them under the bottom navigation.
   return <div ref={containerRef} className="isolate h-full w-full" />;

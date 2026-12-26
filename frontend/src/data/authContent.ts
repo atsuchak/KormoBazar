@@ -3,18 +3,9 @@ import type { Language } from "@/data/landingContent";
 const bn = {
   switchLanguage: "English",
   back: "হোমে ফিরে যান",
-  stall: {
-    alt: "কর্মবাজার নামের দোকান, যেখানে একে একে রাজমিস্ত্রি, ইলেকট্রিশিয়ান, প্লাম্বার ও রংমিস্ত্রির কাজ দেখা যায়",
-    pause: "অ্যানিমেশন থামান",
-    play: "অ্যানিমেশন চালান",
-    mason: "রাজমিস্ত্রি",
-    electrician: "ইলেকট্রিশিয়ান",
-    painter: "রংমিস্ত্রি",
-    plumber: "প্লাম্বার",
-  },
   home: {
-    title: "মিস্ত্রি খুঁজছেন, নাকি কাজ?",
-    subtitle: "নিজের এলাকার মিস্ত্রি খুঁজুন, অথবা কাছাকাছি কাজ নিন",
+    title: "কর্মী খুঁজছেন, নাকি কাজ?",
+    subtitle: "নিজের এলাকার কর্মী খুঁজুন, অথবা কাছাকাছি কাজ নিন",
     signUp: "অ্যাকাউন্ট খুলুন",
     signIn: "সাইন ইন করুন",
     dashboard: "ড্যাশবোর্ডে যান",
@@ -47,11 +38,11 @@ const bn = {
   },
   signUp: {
     title: "নতুন অ্যাকাউন্ট",
-    roleLegend: "আপনি কী করতে চান?",
-    customer: "কাজ করাতে চাই",
-    customerNote: "মিস্ত্রি বা কর্মী খুঁজব",
-    worker: "কাজ করতে চাই",
-    workerNote: "দিনমজুরি, মিস্ত্রির কাজ বা ঘরের সেবা দেব",
+    roleLegend: "আপনি কে?",
+    customer: "আমি কাস্টমার",
+    customerNote: "কাজের জন্য কর্মী খুঁজব",
+    worker: "আমি কর্মী",
+    workerNote: "দিনমজুরি, মিস্ত্রির কাজ বা ঘরের সেবা দিয়ে আয় করব",
     submit: "অ্যাকাউন্ট খুলুন",
     submitting: "অ্যাকাউন্ট খোলা হচ্ছে",
     hasAccount: "আগে থেকে অ্যাকাউন্ট আছে?",
@@ -70,6 +61,15 @@ const bn = {
     wait: "একটু অপেক্ষা করুন",
     back: "সাইন ইনে ফিরে যান",
   },
+  verify: {
+    title: { checking: "ইমেইল যাচাই", done: "ইমেইল যাচাই হয়েছে", expired: "যাচাই হয়নি", failed: "যাচাই হয়নি" },
+    checking: "একটু অপেক্ষা করুন",
+    done: "আপনার ইমেইল ঠিক আছে। এখন কর্মবাজার ব্যবহার করতে পারেন।",
+    expired: "এই লিংকের সময় শেষ, অথবা আগে ব্যবহার হয়েছে। প্রোফাইল থেকে নতুন লিংক চান।",
+    failed: "এখন যাচাই করা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
+    retry: "আবার চেষ্টা করুন",
+    profile: "প্রোফাইলে যান",
+  },
   help: {
     title: "সাহায্য",
     items: [
@@ -78,8 +78,8 @@ const bn = {
         answer: "আপনার নাম, একটি ইমেইল আর একটি পাসওয়ার্ড। ফোন নম্বর ও ঠিকানা পরে প্রোফাইল থেকে যোগ করতে পারবেন।",
       },
       {
-        question: "কাজ করাব, না কাজ করব, কোনটা বাছব?",
-        answer: "মিস্ত্রি বা কর্মী খুঁজলে “কাজ করাতে চাই” বাছুন। নিজে কাজ খুঁজলে বা ঘরের সেবা দিলে “কাজ করতে চাই” বাছুন।",
+        question: "কাস্টমার, না কর্মী, কোনটা বাছব?",
+        answer: "কর্মী খুঁজলে “আমি কাস্টমার” বাছুন। নিজে কাজ খুঁজলে বা ঘরের সেবা দিলে “আমি কর্মী” বাছুন।",
       },
       {
         question: "অ্যাকাউন্ট ছাড়া কি কর্মী দেখা যায়?",
@@ -110,15 +110,6 @@ export type AuthCopy = typeof bn;
 const en: AuthCopy = {
   switchLanguage: "বাংলা",
   back: "Back to home",
-  stall: {
-    alt: "KormoBazar market stall showing the work of a mason, electrician, plumber and painter in turn",
-    pause: "Pause animation",
-    play: "Play animation",
-    mason: "Mason",
-    electrician: "Electrician",
-    painter: "Painter",
-    plumber: "Plumber",
-  },
   home: {
     title: "Hiring, or need work?",
     subtitle: "Find skilled workers in your area, or take jobs close to home",
@@ -154,10 +145,10 @@ const en: AuthCopy = {
   },
   signUp: {
     title: "Create account",
-    roleLegend: "What do you want to do?",
-    customer: "Hire someone",
+    roleLegend: "Who are you?",
+    customer: "I’m a customer",
     customerNote: "Find masons, technicians and other workers",
-    worker: "Find work",
+    worker: "I’m a worker",
     workerNote: "Daily labor, skilled trades or home services",
     submit: "Create account",
     submitting: "Creating account",
@@ -177,6 +168,15 @@ const en: AuthCopy = {
     wait: "Please wait",
     back: "Back to sign in",
   },
+  verify: {
+    title: { checking: "Checking your email", done: "Email verified", expired: "Not verified", failed: "Not verified" },
+    checking: "Please wait",
+    done: "Your email is confirmed. You can go on using KormoBazar.",
+    expired: "This link has expired or was already used. Ask for a new one in your profile.",
+    failed: "This cannot be checked right now. Please try again shortly.",
+    retry: "Try again",
+    profile: "Go to profile",
+  },
   help: {
     title: "Help",
     items: [
@@ -186,7 +186,7 @@ const en: AuthCopy = {
       },
       {
         question: "Which account type should I choose?",
-        answer: "Choose “Hire someone” if you are looking for workers. Choose “Find work” if you want jobs or offer home services.",
+        answer: "Choose “I’m a customer” if you are looking for workers. Choose “I’m a worker” if you want jobs or offer home services.",
       },
       {
         question: "Can I see workers without an account?",

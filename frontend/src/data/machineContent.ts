@@ -17,6 +17,7 @@ const bn = {
   away: "দূরে",
   withOperator: "চালক পাওয়া যায়",
   photo: (number: string) => `ছবি ${number}`,
+  viewer: { open: "ছবি বড় করে দেখুন", close: "ছবি বন্ধ করুন", larger: "আরও বড় করুন", smaller: "ছোট করুন" },
   notFound: "এই যন্ত্রটি পাওয়া যায়নি",
   mine: {
     empty: "এখনও কোনো যন্ত্র দেননি",
@@ -25,8 +26,6 @@ const bn = {
     machines: "যন্ত্র",
     requests: "ভাড়ার অনুরোধ",
     past: "আগের ভাড়া",
-    radius: (km: string) => `আপনার যন্ত্র ${km} কিমির মধ্যে কাস্টমাররা দেখছেন`,
-    radiusNote: "পাকা ভাড়া বাতিল করলে প্রতিবার ১ কিমি কমে",
     blocked: "অনেকবার পাকা ভাড়া বাতিল করেছেন, তাই এখন আর যন্ত্র ভাড়া দিতে পারবেন না।",
     appeal: {
       question: "আবার ভাড়া দিতে চাইলে জানান",
@@ -140,6 +139,8 @@ const bn = {
       EXPIRED: "সময়মতো উত্তর আসেনি",
     } as Record<Rental["status"], string>,
     answerNow: "আপনার উত্তর দরকার",
+    give: "যন্ত্র দেবেন",
+    takeBack: "যন্ত্র ফেরত নেবেন",
     ended: "সময় শেষ",
     unpaid: "সময়মতো জামানত দেওয়া হয়নি",
     deposit: {
@@ -175,7 +176,7 @@ const bn = {
     acceptNote: "রাজি হলে কাস্টমার ২০ মিনিটের মধ্যে ৳৫০০ জামানত দেবেন, তখন ভাড়া পাকা হবে। এই সময়ের অন্য অনুরোধগুলো ফিরিয়ে দেওয়া হবে।",
     cancel: "ভাড়া বাতিল করুন",
     withdraw: "অনুরোধ তুলে নিন",
-    ownerCancelNote: "পাকা ভাড়া বাতিল করলে আপনার সব যন্ত্র ১ কিমি কম দূরত্বে দেখাবে। ১০ কিমির নিচে নামলে আর ভাড়া দিতে পারবেন না।",
+    ownerCancelNote: "বারবার পাকা ভাড়া বাতিল করলে আর যন্ত্র ভাড়া দিতে পারবেন না।",
     keep: "না, থাকুক",
     yesCancel: "বাতিল করুন",
     again: "আবার অনুরোধ পাঠান",
@@ -204,6 +205,7 @@ const en: typeof bn = {
   away: "away",
   withOperator: "Operator available",
   photo: (number) => `Photo ${number}`,
+  viewer: { open: "View the photo larger", close: "Close the photo", larger: "Zoom in", smaller: "Zoom out" },
   notFound: "This machine was not found",
   mine: {
     empty: "You have no machines here yet",
@@ -212,8 +214,6 @@ const en: typeof bn = {
     machines: "Machines",
     requests: "Rental requests",
     past: "Earlier rentals",
-    radius: (km) => `Customers within ${km} km see your machines`,
-    radiusNote: "It shrinks by 1 km each time you cancel a confirmed rental",
     blocked: "You cancelled too many confirmed rentals, so you can no longer rent out machines.",
     appeal: {
       question: "Ask to rent out again",
@@ -324,6 +324,8 @@ const en: typeof bn = {
       EXPIRED: "No answer in time",
     },
     answerNow: "Needs your answer",
+    give: "Hand over",
+    takeBack: "Take back",
     ended: "Time is over",
     unpaid: "The deposit was not paid in time",
     deposit: {
@@ -359,8 +361,7 @@ const en: typeof bn = {
     acceptNote: "When you agree, the customer has 20 minutes to pay a deposit of ৳500, which confirms the rental. Other requests for this time are declined.",
     cancel: "Cancel rental",
     withdraw: "Withdraw request",
-    ownerCancelNote:
-      "Cancelling a confirmed rental makes all your machines visible 1 km less far. Below 10 km you can no longer rent out.",
+    ownerCancelNote: "If you keep cancelling confirmed rentals, you can no longer rent out machines.",
     keep: "No, keep it",
     yesCancel: "Cancel it",
     again: "Send another request",

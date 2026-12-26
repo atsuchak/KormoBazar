@@ -178,8 +178,10 @@ export function notificationHref({ type, linkId }: Pick<AppNotification, "type" 
   }
   if (type.startsWith("RENT_")) return `${worker ? "/worker" : ""}/rentals/${linkId}`;
   if (worker) {
-    if (type === "APPLICATION_REJECTED" || type === "JOB_TIME_CHANGED") return "/worker/applications";
-    return type === "BOOKING_REQUESTED" || type === "PRICE_OFFERED" || type === "DISPUTE_OPENED" ? `/worker/bookings/${linkId}` : "/worker/history";
+    if (type === "JOB_TIME_CHANGED") return "/worker/applications";
+    if (type === "BOOKING_REQUESTED" || type === "PRICE_OFFERED" || type === "DISPUTE_OPENED") return `/worker/bookings/${linkId}`;
+    const over = ["APPLICATION_REJECTED", "BOOKING_CANCELLED", "BOOKING_EXPIRED", "WORK_COMPLETED", "PAYOUT_SENT", "DISPUTE_DECIDED"].includes(type);
+    return over ? "/worker/history" : "/worker/ongoing";
   }
   if (type === "WORKER_NO_SHOW") return "/marketplace?tab=labor";
   return type === "NEW_APPLICATION" ? `/jobs/${linkId}` : `/requests/${linkId}`;

@@ -185,7 +185,7 @@ function Thread({ chatId, back }: { chatId: number; back: string }) {
             <button
               type="submit"
               disabled={sending || !text.trim()}
-              className="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+              className="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-action px-4 text-base font-semibold text-on-action transition-colors hover:bg-action-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
             >
               <Icon name="sent" className="h-5 w-5" />
               {copy.send}
