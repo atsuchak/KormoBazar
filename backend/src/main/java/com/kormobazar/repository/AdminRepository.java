@@ -7,15 +7,20 @@ import com.kormobazar.dto.AdminDtos.UserRecord;
 import com.kormobazar.dto.AdminDtos.UserRow;
 import com.kormobazar.dto.AdminDtos.UserStatus;
 import com.kormobazar.model.UserRole;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
+import org.springframework.jdbc.core.ArgumentPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 /** Users as admins see them, suspensions and sign-in codes. */
@@ -69,11 +74,11 @@ public class AdminRepository {
                     JOIN users o ON o.id = CASE WHEN r.customer_id = u.id THEN m.owner_id ELSE r.customer_id END
                     WHERE u.id = ?""",
             RecordKind.PAYMENTS, """
-                    SELECT p.id, 'Advance for booking ' || p.request_id AS title, 'PAID_IN' AS role, NULL AS other_name,
+                    SELECT p.id, COALESCE('Advance for booking ' || p.request_id, 'Deposit for rental ' || p.rental_id) AS title, 'PAID_IN' AS role, NULL AS other_name,
                            p.status, p.amount, p.created_at
                     FROM advance_payments p WHERE p.payer_id = ?
                     UNION ALL
-                    SELECT o.id, 'Payout for booking ' || p.request_id, 'PAID_OUT', NULL,
+                    SELECT o.id, COALESCE('Payout for booking ' || p.request_id, 'Payout for rental ' || p.rental_id), 'PAID_OUT', NULL,
                            CASE WHEN o.sent_at IS NULL THEN 'WAITING_FOR_BKASH' ELSE 'RECORDED' END, o.amount, o.created_at
                     FROM payouts o JOIN advance_payments p ON p.id = o.payment_id WHERE o.user_id = ?""");
 
@@ -84,6 +89,21 @@ public class AdminRepository {
     }
 
     /** Finds the text anywhere. The signs that LIKE treats as wildcards stand for themselves. */
+    /** The parameters of a list with its limit and offset at the end. */
+    static Object[] paged(Object[] filters, int limit, int offset) {
+        return Stream.concat(Arrays.stream(filters), Stream.of(limit, offset)).toArray();
+    }
+
+    /** Does not load all rows into memory. Works only inside a transaction, the driver ignores the fetch size without one. */
+    static void stream(JdbcTemplate jdbcTemplate, String sql, RowCallbackHandler each, Object... params) {
+        jdbcTemplate.query(connection -> {
+            PreparedStatement statement = connection.prepareStatement(sql);
+            statement.setFetchSize(500);
+            new ArgumentPreparedStatementSetter(params).setValues(statement);
+            return statement;
+        }, each);
+    }
+
     static String like(String text) {
         return "%" + (text == null ? "" : text.trim().replaceAll("([\\\\%_])", "\\\\$1")) + "%";
     }

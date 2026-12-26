@@ -163,6 +163,12 @@ public class MachineController {
         return machineService.answerReturn(userId, id, false);
     }
 
+    /** From the owner, after the end of the rental. */
+    @PostMapping("/rentals/{id}/not-back")
+    public Rental reportNotBack(@CurrentUserId Long userId, @PathVariable Long id) {
+        return machineService.reportNotBack(userId, id);
+    }
+
     @PostMapping("/rentals/{id}/no-show")
     public Rental noShow(@CurrentUserId Long userId, @PathVariable Long id) {
         return machineService.reportNoShow(userId, id);

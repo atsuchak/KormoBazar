@@ -2,7 +2,7 @@
 
 ## Software Requirements Specification (SRS)
 
-**Version:** 0.10  
+**Version:** 0.14  
 **Status:** Revised implementation baseline  
 **Project type:** Location-based, two-sided digital marketplace  
 **Primary platforms:** Mobile-first responsive web application / Progressive Web App (PWA)
@@ -82,7 +82,6 @@ The first usable release must include:
 
 ### 4.2 Later releases, not MVP blockers
 
-- Machinery deposits, inspections, and damage claims. Listings and rental booking are built, see Section 16.
 - Advanced recurring home-service schedules and category-specific capacity rules.
 - Group booking enhancements and group chat.
 - AI-assisted search and job-description generation.
@@ -621,8 +620,8 @@ The rules in this section are decisions of the product owner. They replace the e
 |---|---|
 | Listings, search, calendar, requests, offers, cancellation (16.1 to 16.4) | Built |
 | Chat, handover and return (16.6), late return amounts (16.7), ratings (16.8) | Built |
-| Deposit (16.5), collecting the late fine | Next |
-| Damage reports and appeals (16.9) | Needs the admin panel |
+| Deposit (16.5), collecting the late fine | Built, with the SSLCommerz sandbox |
+| Damage claims (16.9) and appeals of blocked owners (16.4) | Built |
 
 ### 16.1 Owners and listings
 
@@ -634,7 +633,7 @@ The rules in this section are decisions of the product owner. They replace the e
 - Optional: a description, and an operator with an own fee for the same unit.
 - The category is chosen from a short list of groups: vehicles and heavy machines, farming, construction, tools, power and others. The owner writes the kind of machine, such as a grinder, in the name.
 - One listing is one machine.
-- Customers see only the area until the rental is confirmed.
+- Customers see only the area until the rental is confirmed by the deposit.
 - An owner can change a listing at any time. Requests that were already sent keep their price. A machine with a confirmed rental cannot be removed.
 
 ### 16.2 Operator
@@ -650,24 +649,28 @@ The rules in this section are decisions of the product owner. They replace the e
 - The owner can only accept or decline. Only the renter can propose a price, and can send a new request after a decline.
 - A request does not reserve the machine. Accepting it does, and the database prevents overlapping rentals. Other requests for the same time are declined and their renters notified.
 - A request without an answer expires after 24 hours, at the latest at the start of the rental, or at the end of the first day for rent by the day (initial defaults).
-- After acceptance both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
+- After the deposit is paid both sides see the phone number, the renter sees the full address, and a chat opens. All of this closes when the rental ends.
 
 ### 16.4 Cancellation
 
 - Both sides must give a reason. A renter can withdraw a request that has no answer yet at no cost.
-- **Renter cancels a confirmed rental:** the deposit is split into BDT 200 for the owner, BDT 200 back to the renter, and BDT 100 for KormoBazar. Until the deposit is built, nothing is charged.
+- **Renter cancels a confirmed rental:** the deposit is split into BDT 200 for the owner, BDT 200 back to the renter, and BDT 100 for KormoBazar. The same split applies when the renter does not come.
 - **One side does not come:** when the first day has passed without a handover, or the first hour for rent by the hour, the other side can report it. The rental is cancelled at once and it counts like a cancellation by the side that did not come. The one who reports gets no penalty.
-- A rental without a handover or a report is closed one day after its end, without a penalty for anyone (initial default).
-- **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full.
-- Below 10 km the account is banned, and the owner can appeal to an admin. Until the admin panel exists, the owner is only blocked from renting out machines and from accepting requests, because nobody could lift a ban of the whole account.
+- A rental without a handover or a report is closed one day after its end, without a penalty for anyone (initial default). The deposit goes back to the renter in full.
+- **Before the deposit is paid:** the renter can withdraw at no cost. The owner cannot step back during these 20 minutes.
+- **Owner cancels a confirmed rental:** all machines of this owner are shown 1 km less far, so 20 km becomes 19 km, and so on. The deposit goes back to the renter in full, also when the owner does not come.
+- Below 10 km the owner is blocked from renting out machines and from accepting requests. The rest of the account stays open.
+- A blocked owner can appeal once for each block. An admin accepts or rejects it with a reason that the owner reads. After an accepted appeal the owner starts again with 20 km. The history stays, but only later cancellations count. A rejected appeal is final for that block.
 
 ### 16.5 Deposit
 
 - After the owner accepts, the renter has 20 minutes to pay BDT 500 online. The machine is blocked for others during this time. Without the payment the booking ends and the machine is free again.
-- The payment must be verified on the backend before the rental is confirmed.
+- The time to pay ends earlier when the rental itself ends earlier.
+- The payment must be verified on the backend before the rental is confirmed. A valid payment that comes too late or twice is refunded in full. One that is not valid goes to an admin (Section 19.6).
+- The deposit is shared out once, when the rental is completed or cancelled. Rentals that were confirmed before there were deposits go on without one.
 - Without damage, the deposit counts towards the rent. The renter pays BDT 500 less to the owner, and the system gives the BDT 500 to the owner.
 - When the whole rent is below BDT 500, the renter gets the rest of the deposit back. After a late return, the rent for the extra time and the fine are taken off first.
-- With reported damage, an admin decides about the deposit (Section 16.9).
+- With reported damage, the deposit is held until an admin has decided (Section 16.9).
 - The rest of the rent is paid in cash.
 - KormoBazar takes nothing from a rental that goes well. It only gets BDT 100 when the renter cancels (Section 16.4) and the fine for a late return (Section 16.7).
 
@@ -683,7 +686,9 @@ The rules in this section are decisions of the product owner. They replace the e
 - The renter pays the total rent divided by the booked days for every extra day, plus a fine of BDT 100 once per rental. The owner gets the rent for the extra time and KormoBazar gets the fine. Rent by the hour works the same way with hours.
 - A day or hour that has started counts in full. The time stops when the renter submits the return.
 - Both sides are notified when a machine is overdue. An overdue machine stays taken in the calendar, and the next renter gets it only after it is back.
-- The app shows these amounts. Collecting the fine comes with the deposit.
+- The app shows these amounts and the cash that is left to pay.
+- After the end, the owner can report once that the machine is not back. The renter is told, and admins see it with the overdue machines. An admin then calls the renter or sends a reminder.
+- An admin cannot end a rental. The deposit is held until the machine is returned.
 - KormoBazar keeps the fine from the BDT 500 deposit and never relies on cash for it. The owner then gets BDT 400 from the deposit, and the renter pays the owner everything else in cash, including the BDT 100 that is missing from the deposit.
 - Example: rent BDT 2,000 for 2 days, returned 1 day late. The renter owes 2,000 + 1,000 + 100 = BDT 3,100. The deposit covers 500, so the renter pays BDT 2,600 in cash. The owner gets 400 + 2,600 = BDT 3,000 and KormoBazar gets BDT 100.
 
@@ -695,14 +700,17 @@ The rules in this section are decisions of the product owner. They replace the e
 
 ### 16.9 Damage
 
-- If the handover and return photos differ, the owner can report it to an admin.
-- The admin compares both sets of photos and decides. The decision and its reason are recorded.
+- Instead of confirming the return, the owner can report damage with a text and an amount, within the 12 hours of the return. Only one report for each rental.
+- The renter reads the text and the amount and can answer once. Only admins read that answer. An admin can decide without it.
+- Until the decision the rental is disputed: the deposit is held, the 12 hour rule stops, nobody can end or cancel the rental, and the chat stays open. The machine can be booked again for the time after the booked end.
+- The admin compares both sets of photos and approves the amount, lowers it, or rejects the claim, never more than the owner asked for. The decision, its reason and both statements are recorded. Both sides read the reason, and the decision is final.
+- An approved amount is added to the rent, and the deposit counts once towards the sum. The renter pays the rest to the owner in cash. The rules for a late return stay the same (Section 16.7).
+- Example: rent BDT 2,000 and damage BDT 800. The owner gets the BDT 500 of the deposit and BDT 2,300 in cash.
 - Normal wear is not damage. AI must never make the final decision.
 
 ### 16.10 States
 
-- Built: requested, confirmed, handover submitted, in use, return submitted, completed, declined, cancelled, expired.
-- Later: awaiting deposit, disputed.
+- Built: requested, awaiting deposit, confirmed, handover submitted, in use, return submitted, disputed, completed, declined, cancelled, expired.
 - Every change is recorded with the actor, the time, and the reason of a cancellation.
 
 ## 17. Home Services, Later Phase
@@ -749,7 +757,7 @@ MVP admin capabilities:
 - Configure supported matching, search, response-window, hold-duration, and booking-payment settings.
 - View basic operational activity.
 
-Later-phase capabilities include machinery inspection/damage-claim review, advanced verification, demand analytics, and expanded policy management.
+Later-phase capabilities include advanced verification, demand analytics, and expanded policy management.
 
 All sensitive admin actions must be recorded in an audit log.
 
@@ -783,12 +791,12 @@ All sensitive admin actions must be recorded in an audit log.
 
 - Admins see work requests, job posts and rentals with filters for status, kind, category and day of creation, and search by ID or by the name of either side. These pages are read only.
 - Work shows both sides, address, price, extra time, timeline with actor and cancel reason, asked workers, the replaced request, payments and payouts. A job post shows applicants and the work that came from it.
-- A rental shows its timeline, the late return, and the handover and return photos side by side. Besides the two sides of the rental, only admins can open these photos.
+- A rental shows its timeline, the late return, and the handover and return photos side by side, the deposit with its settlement, payments and payouts. Besides the two sides of the rental, only admins can open these photos.
 
 ### 19.6 Payments
 
 - Admins see all payments and payouts. bKash numbers are masked. As long as payouts are only recorded, the panel says so.
-- Totals follow the payments that arrived in the chosen period: received = refunded to customers + paid to workers + held for confirmed work + kept by KormoBazar. Payments in review and closed ones are not counted.
+- Totals follow the payments that arrived in the chosen period: received = refunded to customers + paid to workers and machine owners + held for confirmed work and rentals + kept by KormoBazar. Deposits of rentals are part of all payment lists, totals and exports. Payments in review and closed ones are not counted.
 - The amount, currency and risk that the gateway reports are stored with the payment.
 - For a payment in review an admin either refunds exactly the amount that arrived, or closes it as not valid. Both need a reason, are final, and never confirm the booking. The customer is told the result, but not the reason.
 - When the amount that arrived is not known or not in taka, it cannot be refunded in the panel.
@@ -809,6 +817,9 @@ All sensitive admin actions must be recorded in an audit log.
 - Decisions: completed, completed with the extra time of the last "work is done", cancelled with the customer at fault, or cancelled with the worker at fault. Payouts follow the normal rules for completion and cancellation (Sections 12.4 and 13.2). It counts as a cancellation only for the side at fault, and no replacement search starts.
 - Both sides read the reason. A decision is final.
 
+- Damage claims of rentals and appeals of blocked owners have their own lists (Sections 16.9 and 16.4). Overdue machines are listed with the next rental of the same machine and the phone number of the renter. The ones that the owner reported come first. A reminder to the renter needs a text and is in the audit log.
+- Admins can read the chat of work with a dispute and of a rental with a damage claim, each on purpose. Every reading is in the audit log.
+
 ### 19.9 Hidden content
 
 - Admins can hide and show gigs, job posts, machines and reviews with a reason that the owner reads.
@@ -819,6 +830,27 @@ All sensitive admin actions must be recorded in an audit log.
 
 - Admins can add and rename categories and switch them off and on, each with a reason. They cannot be deleted.
 - A switched off category cannot be chosen for anything new. Its gigs are hidden from customers. Open job posts and listed machines go on.
+
+### 19.11 Dashboard and insights
+
+- The start page shows open reports, disputes, no-show appeals, damage claims, owner appeals, reported overdue machines and payments to review with the age of the oldest. Then numbers for today, 7 or 30 days, compared with the days before up to the same time of day: new users, work requests, confirmed, completed, cancelled, rentals and the money kept, and the workers who are online now.
+- The demand map compares live requests and bookings of one worker with the workers who live in the same square of about 2 km. Squares with fewer than 3 customers are not shown.
+- Live requests that ended without a worker are listed by area and category with count, share, usual hour and cause: nobody was nearby, nobody accepted, or the customer cancelled during the search.
+- Suspicious activity shows 2 or more accounts with one bKash number, 5 or more confirmed bookings given up or missed in 30 days, and two users who gave each other 5 stars 3 times or more in both directions. The limits are in the server configuration. These are only hints. An admin can mark one as checked, and it comes back when something new happens.
+
+### 19.12 Settings
+
+- Admins can change the response window, slot hold, search radius (first, step, last), search time, the advance and its two shares for a cancellation by the customer. Each value has a range, the first radius cannot be larger than the last, and the shares together cannot be more than the advance.
+- A change counts at once without a restart. A booking keeps the advance and shares it was made with.
+
+### 19.13 Announcements
+
+- Admins can send a message in Bangla and English to everybody, all customers or all workers, after a preview with the number of people. It shows in the app, and as a push message if chosen. No email.
+- It is sent in batches, never twice to the same person, and cannot be taken back. Suspended users get it, admins and deleted accounts do not.
+
+### 19.14 CSV export
+
+- Work, job posts, rentals, payments and payouts can be exported with the current filters. bKash numbers are masked and addresses are left out. Every export is written to the audit log.
 
 ## 20. AI Integration, Later Phase
 
@@ -953,8 +985,7 @@ The detailed ERD will be produced after the MVP requirements are approved.
 - Machine, MachinePhoto (built)
 - MachineRental, MachineRentalHistory (built)
 - MachineRentalPhoto, MachineRentalReview (built)
-- MachineDamageReport
-- MachineDeposit
+- MachineDamageClaim, OwnerAppeal, MachineDeposit (built)
 - RecurringSchedule
 - Verification
 - DemandInsight
@@ -1055,10 +1086,7 @@ The exact relationship between Booking and BookingProvider must be finalized in 
 
 - Machinery listings, availability, offers, and rental booking (built).
 - Chat, handover, return, and ratings of rentals (built).
-- Machinery deposit.
-- Handover and return photo inspections.
-- Damage claims and admin/moderator review.
-- Late fine and appeals of blocked owners.
+- Machinery deposit, late fine, damage claims, and appeals of blocked owners (built).
 - Recurring home-service schedules and capacity rules.
 
 ### Phase 8: Advanced Features

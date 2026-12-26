@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useChats } from "@/components/chat/ChatProvider";
 import { Icon } from "@/components/worker/icons";
-import { notificationContent, notificationHref } from "@/data/notificationContent";
+import { notificationContent, notificationHref, notificationText } from "@/data/notificationContent";
 import { fetchNotifications, getUserSession, markNotificationsRead, type AppNotification } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
@@ -120,7 +120,7 @@ function Popup({ notification, href, onClose }: { notification: AppNotification;
         className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-4 pl-4 text-base leading-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-400"
       >
         <Icon name="bell" className="h-6 w-6 text-amber-400" />
-        <span className="min-w-0 break-words">{copy.text[notification.type](notification.subject)}</span>
+        <span className="min-w-0 break-words">{notificationText(notification, lang)}</span>
       </Link>
       <button
         type="button"

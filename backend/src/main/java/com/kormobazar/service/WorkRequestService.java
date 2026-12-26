@@ -1,6 +1,7 @@
 package com.kormobazar.service;
 
 import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.CancelRequest;
 import com.kormobazar.dto.CaseDtos.DisputeDecision;
 import com.kormobazar.dto.CreateWorkRequest;
@@ -49,7 +50,7 @@ public class WorkRequestService {
     private final NotificationService notifications;
     private final PayoutService payouts;
     private final PushService pushService;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
     private final TransactionTemplate transaction;
 
     public WorkRequestService(
@@ -59,7 +60,7 @@ public class WorkRequestService {
             NotificationService notifications,
             PayoutService payouts,
             PushService pushService,
-            MatchingProperties matching,
+            MatchingSettings matching,
             TransactionTemplate transaction
     ) {
         this.userRepository = userRepository;
@@ -353,16 +354,17 @@ public class WorkRequestService {
         workRequestRepository.expireDispatches();
         workRequestRepository.takeAbsentWorkersOffline();
         for (Long requestId : workRequestRepository.findRequestsToDispatch()) {
-            int radiusKm = matching.radiusStartKm();
+            MatchingProperties limits = matching.get();
+            int radiusKm = limits.radiusStartKm();
             List<Long> asked = workRequestRepository.dispatchNextBatch(requestId, radiusKm);
-            while (asked.isEmpty() && radiusKm < matching.radiusMaxKm()) {
-                radiusKm += matching.radiusStepKm();
+            while (asked.isEmpty() && radiusKm < limits.radiusMaxKm()) {
+                radiusKm = Math.min(radiusKm + limits.radiusStepKm(), limits.radiusMaxKm());
                 asked = workRequestRepository.dispatchNextBatch(requestId, radiusKm);
             }
             // The open app finds the request by itself. This wakes a phone where it is closed.
             for (Long workerId : asked) {
                 pushService.send(workerId, "WORK_REQUEST", workRequestRepository.findArea(requestId), requestId,
-                        Duration.ofSeconds(matching.responseWindowSeconds()));
+                        Duration.ofSeconds(matching.get().responseWindowSeconds()));
             }
         }
     }

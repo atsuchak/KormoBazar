@@ -13,11 +13,17 @@ const TARGETS = {
   REPORT: "Reports",
   DISPUTE: "Disputes",
   APPEAL: "Appeals",
+  DAMAGE_CLAIM: "Damage claims",
+  OWNER_APPEAL: "Owner appeals",
+  RENTAL: "Rentals",
   GIG: "Gigs",
   JOB_POST: "Job posts",
   MACHINE: "Machines",
   REVIEW: "Reviews",
   CATEGORY: "Categories",
+  SETTINGS: "Settings",
+  ANNOUNCEMENT: "Announcements",
+  EXPORT: "Exports",
 };
 
 export default function AdminAuditPage() {

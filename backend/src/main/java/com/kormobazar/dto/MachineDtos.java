@@ -59,8 +59,16 @@ public final class MachineDtos {
 
     public record MachinePage(List<Machine> items, boolean hasMore, List<Category> categories) {}
 
-    /** @param radiusKm how far the machines are shown now. @param blocked true after too many cancelled rentals */
-    public record MyMachines(List<Machine> machines, List<Category> categories, int radiusKm, boolean blocked) {}
+    /**
+     * @param radiusKm how far the machines are shown now
+     * @param blocked true after too many cancelled rentals
+     * @param appeal against the block, null for an owner who is not blocked
+     */
+    public record MyMachines(
+            List<Machine> machines, List<Category> categories, int radiusKm, boolean blocked, BlockAppeal appeal) {}
+
+    /** @param status null before there is an appeal, otherwise OPEN or REJECTED, since an accepted one ends the block */
+    public record BlockAppeal(String status, String decisionReason) {}
 
     /**
      * @param startAt only its day in Bangladesh counts for a machine that is rented by the day
@@ -86,6 +94,8 @@ public final class MachineDtos {
      * @param lateUnits started days or hours after the end, still growing while the machine is out
      * @param lateFee for the owner. @param lateFine for KormoBazar
      * @param rated true when the viewer has rated the other side
+     * @param damage that the owner reported, null without any
+     * @param notBackReportedAt when the owner said that the machine is overdue and not back, null otherwise
      */
     public record Rental(
             Long id, Long machineId, String machineName, UUID photo, boolean mine, String otherName, String otherPhone,
@@ -94,7 +104,44 @@ public final class MachineDtos {
             OffsetDateTime answerBy, boolean cancellable, String area, Place place,
             double otherRating, int otherRatings, boolean canHandOver, boolean canReportNoShow,
             List<UUID> handoverPhotos, List<UUID> returnPhotos,
-            int lateUnits, BigDecimal lateFee, BigDecimal lateFine, boolean rated) {}
+            int lateUnits, BigDecimal lateFee, BigDecimal lateFine, boolean rated,
+            OffsetDateTime payBy, Deposit deposit, BigDecimal cancelRefund, Damage damage,
+            OffsetDateTime notBackReportedAt) {}
+
+    /**
+     * @param status OPEN, APPROVED or REJECTED
+     * @param text of the owner, both sides read it
+     * @param approved by an admin and added to the rent, null unless the status is APPROVED
+     * @param canAnswer true for a renter who has not said anything yet
+     */
+    public record Damage(
+            String status, String text, BigDecimal claimed, BigDecimal approved, String decisionReason, boolean canAnswer) {}
+
+    public record ReportDamage(
+            @NotBlank @Size(max = 1000) String text,
+            @NotNull @DecimalMin("1") @Digits(integer = 9, fraction = 2) BigDecimal amount) {}
+
+    /**
+     * Where the deposit goes, as it looks now until the rental is over. A cancelled rental shows what was shared out.
+     *
+     * @param cash what the renter still pays to the owner by hand
+     */
+    public record Deposit(
+            BigDecimal amount, boolean paid, BigDecimal toOwner, BigDecimal toRenter, BigDecimal toKormoBazar,
+            BigDecimal cash) {
+
+        /**
+         * The fine comes off first, then the deposit counts towards the rent, and the renter gets what is left.
+         *
+         * @param rent with the rent for the extra time and the damage, but without the fine
+         */
+        public static Deposit afterReturn(BigDecimal amount, boolean paid, BigDecimal rent, BigDecimal fine) {
+            BigDecimal kept = fine.min(amount);
+            BigDecimal toOwner = rent.min(amount.subtract(kept));
+            return new Deposit(amount, paid, toOwner, amount.subtract(kept).subtract(toOwner), kept, rent.subtract(toOwner));
+        }
+    }
+
 
     /** Front, back, side, and meter or marks, in this order. New JPEGs from the camera as data URLs. */
     public record CameraPhotos(

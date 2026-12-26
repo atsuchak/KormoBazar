@@ -7,11 +7,13 @@ import com.kormobazar.dto.CaseDtos.DecideDispute;
 import com.kormobazar.dto.CaseDtos.DisputeDecision;
 import com.kormobazar.dto.CaseDtos.DisputeDetails;
 import com.kormobazar.dto.CaseDtos.DisputeRow;
+import com.kormobazar.dto.CaseDtos.ReportedChat;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.repository.AuditRepository;
 import com.kormobazar.repository.DisputeRepository;
+import com.kormobazar.repository.ReportRepository;
 import com.kormobazar.repository.UserRepository;
 import com.kormobazar.repository.WorkRequestRepository;
 import com.kormobazar.repository.WorkRequestRepository.Booking;
@@ -29,6 +31,7 @@ public class DisputeService {
     private final WorkRequestRepository workRequestRepository;
     private final WorkRequestService workRequestService;
     private final UserRepository userRepository;
+    private final ReportRepository reportRepository;
     private final AuditRepository auditRepository;
     private final NotificationService notifications;
 
@@ -37,6 +40,7 @@ public class DisputeService {
             WorkRequestRepository workRequestRepository,
             WorkRequestService workRequestService,
             UserRepository userRepository,
+            ReportRepository reportRepository,
             AuditRepository auditRepository,
             NotificationService notifications
     ) {
@@ -44,6 +48,7 @@ public class DisputeService {
         this.workRequestRepository = workRequestRepository;
         this.workRequestService = workRequestService;
         this.userRepository = userRepository;
+        this.reportRepository = reportRepository;
         this.auditRepository = auditRepository;
         this.notifications = notifications;
     }
@@ -72,6 +77,15 @@ public class DisputeService {
     public DisputeDetails getDispute(Long id) {
         return disputeRepository.findDetails(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Dispute not found"));
+    }
+
+    /** A private chat is only shown on purpose, and every look at it is kept in the audit log. */
+    @Transactional
+    public ReportedChat readChat(Long adminId, Long id) {
+        Long requestId = getDispute(id).dispute().requestId();
+        auditRepository.save(adminId, AuditAction.READ_CHAT, AuditRepository.DISPUTE, id,
+                "Opened the chat of the work", null, null);
+        return new ReportedChat(reportRepository.copyChat(requestId));
     }
 
     /** Ends the work, with the same payouts as when the two sides had ended it. */

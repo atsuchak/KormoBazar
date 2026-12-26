@@ -20,6 +20,21 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MachineRepository {
 
+    /** Confirmed rentals that an owner cancelled or did not show up for, without excused ones. Put in the owner. */
+    static final String GIVEN_UP = """
+            FROM machine_rental_history h
+            JOIN machine_rentals r ON r.id = h.rental_id
+            JOIN machines x ON x.id = r.machine_id
+            WHERE x.owner_id = %s
+              AND (h.actor_id = x.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
+              AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED' AND NOT h.excused
+            """;
+    /** The ones that make the radius smaller now. An accepted appeal of a blocked owner starts the count again. */
+    static final String COUNTED = GIVEN_UP + """
+              AND h.created_at > COALESCE((SELECT MAX(e.decided_at) FROM owner_appeals e
+                                           WHERE e.user_id = x.owner_id AND e.status = 'ACCEPTED'), '-infinity')
+            """;
+
     /** Parameters: start radius, viewer, viewer. Listings from before rentals can have no price, those are left out. */
     private static final String MACHINE_SQL = """
             SELECT m.id, m.owner_id, m.name, m.condition, m.description, m.operator_fee, m.address, m.hidden_at, m.hidden_reason,
@@ -31,12 +46,7 @@ public class MachineRepository {
                    v.location IS NOT NULL AS viewer_has_place,
                    ST_Distance(m.location, v.location) / 1000 AS distance_km,
                    ARRAY(SELECT p.id FROM machine_photos p WHERE p.machine_id = m.id ORDER BY p.position) AS photos,
-                   ? - (SELECT COUNT(*) FROM machine_rental_history h
-                        JOIN machine_rentals r ON r.id = h.rental_id
-                        JOIN machines x ON x.id = r.machine_id
-                        WHERE x.owner_id = m.owner_id
-                          AND (h.actor_id = m.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
-                          AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED' AND NOT h.excused) AS radius_km,
+                   ? - (SELECT COUNT(*) %s) AS radius_km,
                    (SELECT ROUND(AVG(w.rating), 1) FROM machine_rental_reviews w JOIN machine_rentals r ON r.id = w.rental_id
                     WHERE r.machine_id = m.id AND w.reviewer_id = r.customer_id) AS rating,
                    (SELECT COUNT(*) FROM machine_rental_reviews w JOIN machine_rentals r ON r.id = w.rental_id
@@ -47,7 +57,7 @@ public class MachineRepository {
             JOIN users o ON o.id = m.owner_id
             LEFT JOIN users v ON v.id = CAST(? AS BIGINT)
             WHERE m.status <> 'INACTIVE' AND o.is_active AND COALESCE(m.daily_rate, m.hourly_rate) IS NOT NULL
-            """;
+            """.formatted(COUNTED.formatted("m.owner_id"));
 
     private final JdbcTemplate jdbcTemplate;
     private final RentalProperties rental;
@@ -89,13 +99,8 @@ public class MachineRepository {
 
     /** The radius shrinks by 1 km with every confirmed rental that the owner cancelled or did not show up for. */
     public int radiusKm(Long ownerId) {
-        return rental.radiusKm() - jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM machine_rental_history h
-                JOIN machine_rentals r ON r.id = h.rental_id
-                JOIN machines m ON m.id = r.machine_id
-                WHERE m.owner_id = ? AND (h.actor_id = m.owner_id AND h.cancel_reason <> 'RENTER_NO_SHOW' OR h.cancel_reason = 'OWNER_NO_SHOW')
-                  AND h.from_status = 'CONFIRMED' AND h.to_status = 'CANCELLED' AND NOT h.excused
-                """, Integer.class, ownerId);
+        return rental.radiusKm()
+                - jdbcTemplate.queryForObject("SELECT COUNT(*) " + COUNTED.formatted("?"), Integer.class, ownerId);
     }
 
     public List<Category> findCategories() {

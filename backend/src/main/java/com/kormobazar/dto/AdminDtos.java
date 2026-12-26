@@ -101,21 +101,40 @@ public final class AdminDtos {
             BookingRow booking, String address, String description, int workersNeeded, List<Applicant> applicants,
             List<BookingRow> bookings) {}
 
-    /** @param rental as the owner sees it */
-    public record RentalDetails(BookingRow booking, String address, MachineDtos.Rental rental, List<StatusChange> timeline) {}
+    /**
+     * @param rental as the owner sees it
+     * @param handoverPhotosAt when the server got the photos, null without any, like returnPhotosAt
+     */
+    public record RentalDetails(
+            BookingRow booking, String address, MachineDtos.Rental rental, List<StatusChange> timeline,
+            List<PaymentRow> payments, List<PayoutRow> payouts, OffsetDateTime handoverPhotosAt,
+            OffsetDateTime returnPhotosAt) {}
 
     /**
+     * A machine that should be back by now.
+     *
+     * @param notBackReportedAt when the owner asked for help, null when that did not happen
+     * @param next the next rental of this machine that is confirmed or waits for its deposit, null without one
+     */
+    public record OverdueRental(
+            Long id, String machineName, Person renter, String renterPhone, Person owner, OffsetDateTime endAt,
+            OffsetDateTime notBackReportedAt, NextRental next) {}
+
+    public record NextRental(Long id, Person renter, String status, OffsetDateTime startAt) {}
+
+    /**
+     * @param requestId null for the deposit of a rental, then rentalId is set
      * @param amount what the app asked for
      * @param gatewayAmount what arrived, null when it is not known
      * @param date when the money arrived, or when the payment was started
      */
     public record PaymentRow(
-            Long id, Long requestId, Person payer, String status, BigDecimal amount, BigDecimal gatewayAmount,
+            Long id, Long requestId, Long rentalId, Person payer, String status, BigDecimal amount, BigDecimal gatewayAmount,
             OffsetDateTime date) {}
 
     /** @param refund true when it goes back to the payer. @param bkashNumber masked */
     public record PayoutRow(
-            Long id, Long paymentId, Long requestId, Person user, boolean refund, String status, BigDecimal amount,
+            Long id, Long paymentId, Long requestId, Long rentalId, Person user, boolean refund, String status, BigDecimal amount,
             String bkashNumber, OffsetDateTime createdAt, OffsetDateTime recordedAt) {}
 
     /** @param refundable true when the amount to send back is known */
@@ -132,11 +151,14 @@ public final class AdminDtos {
             BigDecimal received, BigDecimal refunded, BigDecimal paidToWorkers, BigDecimal held, BigDecimal kept) {}
 
     /** Open items for the sidebar. */
-    public record Counts(int paymentsToReview, int reports, int disputes, int appeals) {}
+    public record Counts(int paymentsToReview, int reports, int disputes, int appeals, int damageClaims, int ownerAppeals,
+                         int notBack) {}
 
     public enum AuditAction {
         WARN, SUSPEND, END_SUSPENSION, NOTE, ADMIN_ACCESS, REFUND_PAYMENT, CLOSE_PAYMENT,
-        CLOSE_REPORT, READ_CHAT, HIDE_CONTENT, SHOW_CONTENT, DECIDE_DISPUTE, DECIDE_APPEAL, ADD_CATEGORY, EDIT_CATEGORY
+        CLOSE_REPORT, READ_CHAT, HIDE_CONTENT, SHOW_CONTENT, DECIDE_DISPUTE, DECIDE_APPEAL, ADD_CATEGORY, EDIT_CATEGORY,
+        CHANGE_SETTINGS, SEND_ANNOUNCEMENT, CHECK_HINT, EXPORT_DATA, DECIDE_DAMAGE, DECIDE_OWNER_APPEAL,
+        REMIND_RENTER
     }
 
     /** @param targetName null when the target no longer exists */

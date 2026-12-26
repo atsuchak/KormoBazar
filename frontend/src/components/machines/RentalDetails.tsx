@@ -16,6 +16,9 @@ import {
   type RoleProps,
 } from "@/components/machines/MachineParts";
 import { CameraPhotos, RentalPhotos } from "@/components/machines/CameraPhotos";
+import { DamageCase, DamageForm } from "@/components/machines/RentalDamage";
+import { DepositPayment, DepositSplit } from "@/components/machines/RentalDeposit";
+import { RefundSplit } from "@/components/customer/RefundSplit";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { CancelReasons, OWNER_REASONS, RENTER_REASONS } from "@/components/shared/CancelReasons";
 import { NoShowAppeal } from "@/components/shared/NoShowAppeal";
@@ -32,6 +35,7 @@ import {
   cancelRental,
   fetchRental,
   rateRental,
+  reportNotBack,
   reportRentalNoShow,
   sendRentalPhotos,
   type Rental,
@@ -103,9 +107,10 @@ function Details({ id, worker }: RoleProps & { id: number }) {
   };
 
   const { mine, status, place } = rental;
-  // Phone number and messages stay open from the agreement until the machine is back.
-  const active = ["CONFIRMED", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED"].includes(status);
+  // Phone number and messages stay open from the deposit until the machine is back.
+  const active = ["CONFIRMED", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED", "DISPUTED"].includes(status);
   const units = count[rental.rentUnit](formatNumber(rental.units, lang));
+  const damage = rental.damage?.approved ?? 0;
   const offered = rental.price < rental.listedPrice;
   const costs: [string, number][] = [[rent.machineCost, rental.rate]];
   if (rental.operatorFee !== null) costs.push([rent.operatorCost, rental.operatorFee]);
@@ -142,6 +147,8 @@ function Details({ id, worker }: RoleProps & { id: number }) {
           </div>
         </div>
 
+        <DepositPayment rental={rental} onFailed={load} />
+
         <dl className={`${CARD} p-4 text-base leading-7 tabular-nums`}>
           {costs.map(([label, rate]) => (
             <div key={label} className="flex justify-between gap-4 text-ink-soft">
@@ -171,16 +178,36 @@ function Details({ id, worker }: RoleProps & { id: number }) {
                 <dt>{steps.late.fine}</dt>
                 <dd>{formatMoney(rental.lateFine, lang)}</dd>
               </div>
-              <div className="mt-2 flex justify-between gap-4 border-t border-ink/8 pt-2 text-lg font-semibold">
-                <dt>{steps.late.total}</dt>
-                <dd>{formatMoney(rental.price + rental.lateFee + rental.lateFine, lang)}</dd>
-              </div>
             </>
+          )}
+          {damage > 0 && (
+            <div className="mt-2 flex justify-between gap-4 text-red-800">
+              <dt>{steps.damage.approved}</dt>
+              <dd>{formatMoney(damage, lang)}</dd>
+            </div>
+          )}
+          {(rental.lateUnits > 0 || damage > 0) && (
+            <div className="mt-2 flex justify-between gap-4 border-t border-ink/8 pt-2 text-lg font-semibold">
+              <dt>{damage > 0 ? steps.damage.total : steps.late.total}</dt>
+              <dd>{formatMoney(rental.price + rental.lateFee + rental.lateFine + damage, lang)}</dd>
+            </div>
           )}
         </dl>
         {rental.lateUnits > 0 && status === "IN_USE" && (
           <p className="rounded-xl bg-amber-100 px-4 py-3 text-base leading-6 text-amber-950">{steps.late.running}</p>
         )}
+        {status === "IN_USE" && mine && isPast(rental.endAt) &&
+          (rental.notBackReportedAt ? (
+            <p className="text-base leading-6 text-ink-soft">{steps.late.reported}</p>
+          ) : (
+            <div>
+              <button type="button" disabled={busy} onClick={() => void run(() => reportNotBack(id))} className={SECONDARY_BUTTON}>
+                {steps.late.notBack}
+              </button>
+              <p className="mt-2 text-base leading-6 text-ink-soft">{steps.late.notBackNote}</p>
+            </div>
+          ))}
+        <DepositSplit rental={rental} />
 
         <div className={`${CARD} p-4`}>
           <p className="text-sm leading-5 text-ink-soft">{mine ? copy.renter : copy.owner}</p>
@@ -233,7 +260,13 @@ function Details({ id, worker }: RoleProps & { id: number }) {
           />
         )}
         {status === "HANDOVER_SUBMITTED" && !mine && question("handover")}
-        {status === "RETURN_SUBMITTED" && mine && question("return")}
+        {status === "RETURN_SUBMITTED" && mine && (
+          <>
+            {question("return")}
+            <DamageForm rentalId={id} onSent={setRental} />
+          </>
+        )}
+        <DamageCase rental={rental} onChange={setRental} />
         {status === "RETURN_SUBMITTED" && !mine && <p className="text-base leading-6 text-ink-soft">{steps.back.waiting}</p>}
         {status === "HANDOVER_SUBMITTED" && mine && (
           <button
@@ -282,7 +315,7 @@ function Details({ id, worker }: RoleProps & { id: number }) {
                 <PointMap center={place} hideCenter points={[place]} dotLabel={copy.place} />
               </div>
             )}
-            {status === "REQUESTED" && <p className="mt-1 text-sm leading-5 text-ink-soft">{copy.locked}</p>}
+            {(status === "REQUESTED" || status === "AWAITING_PAYMENT") && <p className="mt-1 text-sm leading-5 text-ink-soft">{copy.locked}</p>}
           </section>
         )}
 
@@ -330,6 +363,11 @@ function Details({ id, worker }: RoleProps & { id: number }) {
           (cancelling ? (
             <section className={`${CARD} p-4`}>
               {mine && <p className="mb-4 rounded-xl bg-amber-100 px-4 py-3 text-base leading-6 text-amber-950">{copy.ownerCancelNote}</p>}
+              {rental.cancelRefund !== null && rental.deposit && (
+                <div className="mb-4">
+                  <RefundSplit refund={rental.cancelRefund} advance={rental.deposit.amount} cancelled={false} />
+                </div>
+              )}
               <CancelReasons
                 reasons={mine ? OWNER_REASONS : RENTER_REASONS}
                 keepLabel={copy.keep}
@@ -341,7 +379,7 @@ function Details({ id, worker }: RoleProps & { id: number }) {
             </section>
           ) : (
             <button type="button" onClick={() => setCancelling(true)} className={`${SECONDARY_BUTTON} text-red-800!`}>
-              {status === "REQUESTED" ? copy.withdraw : copy.cancel}
+              {status === "REQUESTED" || status === "AWAITING_PAYMENT" ? copy.withdraw : copy.cancel}
             </button>
           ))}
         {!mine && !isOpenRental(rental) && (

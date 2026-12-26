@@ -14,7 +14,10 @@ import com.kormobazar.repository.AdminPaymentRepository;
 import com.kormobazar.repository.AdminPaymentRepository.InReview;
 import com.kormobazar.repository.AppealRepository;
 import com.kormobazar.repository.AuditRepository;
+import com.kormobazar.repository.DamageRepository;
 import com.kormobazar.repository.DisputeRepository;
+import com.kormobazar.repository.OwnerAppealRepository;
+import com.kormobazar.repository.RentalRepository;
 import com.kormobazar.repository.ReportRepository;
 import java.time.LocalDate;
 import java.util.Map;
@@ -31,6 +34,9 @@ public class AdminPaymentService {
     private final ReportRepository reportRepository;
     private final DisputeRepository disputeRepository;
     private final AppealRepository appealRepository;
+    private final DamageRepository damageRepository;
+    private final OwnerAppealRepository ownerAppealRepository;
+    private final RentalRepository rentalRepository;
     private final PayoutService payouts;
     private final NotificationService notifications;
 
@@ -40,6 +46,9 @@ public class AdminPaymentService {
             ReportRepository reportRepository,
             DisputeRepository disputeRepository,
             AppealRepository appealRepository,
+            DamageRepository damageRepository,
+            OwnerAppealRepository ownerAppealRepository,
+            RentalRepository rentalRepository,
             PayoutService payouts,
             NotificationService notifications
     ) {
@@ -48,6 +57,9 @@ public class AdminPaymentService {
         this.reportRepository = reportRepository;
         this.disputeRepository = disputeRepository;
         this.appealRepository = appealRepository;
+        this.damageRepository = damageRepository;
+        this.ownerAppealRepository = ownerAppealRepository;
+        this.rentalRepository = rentalRepository;
         this.payouts = payouts;
         this.notifications = notifications;
     }
@@ -74,7 +86,8 @@ public class AdminPaymentService {
 
     public Counts getCounts() {
         return new Counts(paymentRepository.countInReview(), reportRepository.countOpen(),
-                disputeRepository.countOpen(), appealRepository.countOpen());
+                disputeRepository.countOpen(), appealRepository.countOpen(),
+                damageRepository.countOpen(), ownerAppealRepository.countOpen(), rentalRepository.countNotBack());
     }
 
     /** Everything that arrived goes back, also when it is not the amount the app asked for. */
@@ -96,7 +109,7 @@ public class AdminPaymentService {
     public PaymentDetails close(Long adminId, Long id, String reason) {
         InReview payment = lockInReview(id);
         paymentRepository.setStatus(id, "CLOSED");
-        notifications.notify(payment.payerId(), Type.PAYMENT_CLOSED, payment.amount().toPlainString(), payment.requestId());
+        notifications.notify(payment.payerId(), Type.PAYMENT_CLOSED, payment.amount().toPlainString(), payment.linkId());
         auditRepository.save(adminId, AuditAction.CLOSE_PAYMENT, AuditRepository.PAYMENT, id, reason.trim(),
                 Map.of("status", payment.status()), Map.of("status", "CLOSED"));
         return getPayment(id);

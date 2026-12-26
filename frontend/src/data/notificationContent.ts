@@ -15,7 +15,7 @@ const bn = {
     failed: "এখন বদলানো গেল না। আবার চেষ্টা করুন।",
     iphone: "আইফোনে আগে Share চেপে “Add to Home Screen” করুন। তারপর সেই আইকন থেকে খুলে এটি চালু করুন।",
   },
-  workRequest: (area: string) => `${area} এলাকায় নতুন কাজ। ১ মিনিটের মধ্যে উত্তর দিন।`,
+  workRequest: (area: string) => `${area} এলাকায় নতুন কাজ। এখনই উত্তর দিন।`,
   text: {
     BOOKING_REQUESTED: (area) => `${area} এলাকার একজন কাস্টমার আপনাকে বুক করতে চান`,
     PRICE_OFFERED: (amount) => `একজন কাস্টমার ${formatMoney(Number(amount), "bn")} অফার করেছেন। রাজি কি না জানান।`,
@@ -47,7 +47,9 @@ const bn = {
     PAYOUT_WAITING: (amount) => `${formatMoney(Number(amount), "bn")} পাবেন। প্রোফাইলে বিকাশ নম্বর দিন।`,
     WORK_COMPLETED: (subject) => `কাজ শেষ হয়েছে: ${subject}`,
     RENT_REQUESTED: (machine) => `একজন কাস্টমার ভাড়া নিতে চান: ${machine}। দেখে উত্তর দিন।`,
-    RENT_ACCEPTED: (machine) => `মালিক রাজি হয়েছেন, ভাড়া পাকা: ${machine}`,
+    RENT_ACCEPTED: (machine) => `মালিক রাজি হয়েছেন: ${machine}। ২০ মিনিটের মধ্যে জামানত দিলে ভাড়া পাকা হবে।`,
+    RENT_CONFIRMED: (machine) => `জামানত দেওয়া হয়েছে, ভাড়া পাকা: ${machine}`,
+    RENT_UNPAID: (machine) => `সময়মতো জামানত দেওয়া হয়নি, তাই ভাড়া হয়নি: ${machine}`,
     RENT_DECLINED: (machine) => `মালিক এবার ভাড়া দিতে পারছেন না: ${machine}`,
     RENT_EXPIRED: (machine) => `মালিক সময়মতো উত্তর দেননি: ${machine}`,
     RENT_CANCELLED: (machine) => `যন্ত্র ভাড়া বাতিল হয়েছে: ${machine}`,
@@ -56,9 +58,12 @@ const bn = {
     RENT_STARTED: (machine) => `কাস্টমার যন্ত্র পেয়েছেন, ভাড়া শুরু: ${machine}`,
     RENT_RETURN: (machine) => `কাস্টমার বলছেন যন্ত্র ফেরত দিয়েছেন: ${machine}। দেখে জানান।`,
     RENT_RETURN_REJECTED: (machine) => `মালিক বলছেন যন্ত্র এখনও ফেরত পাননি: ${machine}`,
+    RENT_RETURN_REMINDER: (text) => `কর্মবাজার থেকে: ভাড়ার যন্ত্রটি ফেরত দিন। ${text}`,
     RENT_COMPLETED: (machine) => `ভাড়া শেষ হয়েছে: ${machine}। রেটিং দিন।`,
     RENT_OVERDUE: (machine) => `ফেরত দেওয়ার সময় পার হয়েছে: ${machine}। দেরির খরচ যোগ হচ্ছে।`,
     RENT_NO_SHOW: (machine) => `আপনি আসেননি বলে ভাড়া বাতিল হয়েছে: ${machine}`,
+    RENT_DAMAGE_REPORTED: (machine) => `মালিক বলছেন যন্ত্রের ক্ষতি হয়েছে: ${machine}। আপনার কথাও লিখুন।`,
+    RENT_DAMAGE_DECIDED: (reason) => `কর্মবাজার যন্ত্রের ক্ষতির বিষয়ে সিদ্ধান্ত দিয়েছে। কারণ: ${reason}`,
     ACCOUNT_WARNING: (reason) => `কর্মবাজার থেকে সতর্কতা: ${reason}`,
     ACCOUNT_SUSPENDED: (reason) => `আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। কারণ: ${reason}`,
     SUSPENSION_ENDED: (reason) => `আপনার অ্যাকাউন্ট আবার চালু হয়েছে: ${reason}`,
@@ -69,6 +74,9 @@ const bn = {
     DISPUTE_DECIDED: (reason) => `কর্মবাজার কাজের বিষয়ে সিদ্ধান্ত দিয়েছে। কারণ: ${reason}`,
     APPEAL_ACCEPTED: (reason) => `আপনার কথা মেনে নেওয়া হয়েছে, না আসার হিসাব বাদ গেছে। কারণ: ${reason}`,
     APPEAL_REJECTED: (reason) => `আপনার কথা মেনে নেওয়া হয়নি, না আসার হিসাব থাকছে। কারণ: ${reason}`,
+    OWNER_APPEAL_ACCEPTED: (reason) => `আপনি আবার যন্ত্র ভাড়া দিতে পারবেন। কারণ: ${reason}`,
+    OWNER_APPEAL_REJECTED: (reason) => `আপনার কথা মেনে নেওয়া হয়নি, যন্ত্র ভাড়া দেওয়া বন্ধ থাকছে। কারণ: ${reason}`,
+    ANNOUNCEMENT: (text) => text,
   } as Record<AppNotification["type"], (subject: string) => string>,
 };
 
@@ -85,7 +93,7 @@ const en: typeof bn = {
     failed: "Could not change this. Please try again.",
     iphone: "On an iPhone, first tap Share and “Add to Home Screen”. Then open the app from that icon and turn this on.",
   },
-  workRequest: (area) => `New work in ${area}. Answer within 1 minute.`,
+  workRequest: (area) => `New work in ${area}. Answer right away.`,
   text: {
     BOOKING_REQUESTED: (area) => `A customer in ${area} wants to book you`,
     PRICE_OFFERED: (amount) => `A customer offers ${formatMoney(Number(amount), "en")}. Tell them if you agree.`,
@@ -119,7 +127,9 @@ const en: typeof bn = {
     PAYOUT_WAITING: (amount) => `You get ${formatMoney(Number(amount), "en")}. Add your bKash number in your profile.`,
     WORK_COMPLETED: (subject) => `Work completed: ${subject}`,
     RENT_REQUESTED: (machine) => `A customer wants to rent: ${machine}. Please answer.`,
-    RENT_ACCEPTED: (machine) => `The owner agreed, the rental is confirmed: ${machine}`,
+    RENT_ACCEPTED: (machine) => `The owner agreed: ${machine}. Pay the deposit within 20 minutes to confirm the rental.`,
+    RENT_CONFIRMED: (machine) => `The deposit is paid, the rental is confirmed: ${machine}`,
+    RENT_UNPAID: (machine) => `The deposit was not paid in time, so there is no rental: ${machine}`,
     RENT_DECLINED: (machine) => `The owner cannot rent it out this time: ${machine}`,
     RENT_EXPIRED: (machine) => `The owner did not answer in time: ${machine}`,
     RENT_CANCELLED: (machine) => `The machine rental was cancelled: ${machine}`,
@@ -128,9 +138,12 @@ const en: typeof bn = {
     RENT_STARTED: (machine) => `The customer has the machine, the rental started: ${machine}`,
     RENT_RETURN: (machine) => `The customer says the machine is back: ${machine}. Please check and answer.`,
     RENT_RETURN_REJECTED: (machine) => `The owner says the machine is not back yet: ${machine}`,
+    RENT_RETURN_REMINDER: (text) => `From KormoBazar: please bring the rented machine back. ${text}`,
     RENT_COMPLETED: (machine) => `Rental completed: ${machine}. Please rate it.`,
     RENT_OVERDUE: (machine) => `The machine should be back by now: ${machine}. The late fee is growing.`,
     RENT_NO_SHOW: (machine) => `The rental was cancelled because you did not come: ${machine}`,
+    RENT_DAMAGE_REPORTED: (machine) => `The owner says the machine is damaged: ${machine}. Write your side too.`,
+    RENT_DAMAGE_DECIDED: (reason) => `KormoBazar has decided about the damage. Reason: ${reason}`,
     ACCOUNT_WARNING: (reason) => `Warning from KormoBazar: ${reason}`,
     ACCOUNT_SUSPENDED: (reason) => `Your account is suspended. Reason: ${reason}`,
     SUSPENSION_ENDED: (reason) => `Your account is active again: ${reason}`,
@@ -141,18 +154,26 @@ const en: typeof bn = {
     DISPUTE_DECIDED: (reason) => `KormoBazar has decided about the work. Reason: ${reason}`,
     APPEAL_ACCEPTED: (reason) => `We agree with you, the no-show no longer counts. Reason: ${reason}`,
     APPEAL_REJECTED: (reason) => `We did not agree with you, the no-show still counts. Reason: ${reason}`,
+    OWNER_APPEAL_ACCEPTED: (reason) => `You can rent out machines again. Reason: ${reason}`,
+    OWNER_APPEAL_REJECTED: (reason) => `We did not agree with you, you still cannot rent out machines. Reason: ${reason}`,
+    ANNOUNCEMENT: (text) => text,
   },
 };
 
 export const notificationContent: Record<Language, typeof bn> = { bn, en };
 
+export function notificationText({ type, subject, subjectEn }: AppNotification, lang: Language): string {
+  return notificationContent[lang].text[type](lang === "en" ? (subjectEn ?? subject) : subject);
+}
+
 /** Where a notification leads. Only customers get NEW_APPLICATION. */
 export function notificationHref({ type, linkId }: Pick<AppNotification, "type" | "linkId">, worker: boolean): string {
   if (type === "PAYOUT_WAITING") return worker ? "/worker/profile" : "/profile";
   // A minus means a rental.
-  if (type.startsWith("APPEAL_") && linkId < 0) return `${worker ? "/worker" : ""}/rentals/${-linkId}`;
+  if (linkId < 0) return `${worker ? "/worker" : ""}/rentals/${-linkId}`;
   if (type === "MARKED_NO_SHOW" || type.startsWith("APPEAL_")) return `/worker/appeals/${linkId}`;
-  if (/^(ACCOUNT|SUSPENSION|REPORT|CONTENT)_/.test(type)) {
+  if (type.startsWith("OWNER_APPEAL_")) return `${worker ? "/worker" : ""}/machines`;
+  if (type === "ANNOUNCEMENT" || /^(ACCOUNT|SUSPENSION|REPORT|CONTENT)_/.test(type)) {
     return worker ? "/worker/notifications" : "/notifications";
   }
   if (type.startsWith("RENT_")) return `${worker ? "/worker" : ""}/rentals/${linkId}`;

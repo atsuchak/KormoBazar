@@ -16,6 +16,7 @@ import com.kormobazar.exception.ApiException;
 import com.kormobazar.model.User;
 import com.kormobazar.model.UserRole;
 import com.kormobazar.repository.MachineRepository;
+import com.kormobazar.repository.OwnerAppealRepository;
 import com.kormobazar.repository.RentalRepository;
 import com.kormobazar.repository.RentalRepository.Changed;
 import com.kormobazar.repository.RentalRepository.Step;
@@ -27,6 +28,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -49,7 +51,9 @@ public class MachineService {
     private final UserRepository userRepository;
     private final MachineRepository machineRepository;
     private final RentalRepository rentalRepository;
+    private final OwnerAppealRepository ownerAppealRepository;
     private final NotificationService notifications;
+    private final PayoutService payouts;
     private final RentalProperties rental;
     private final MatchingProperties matching;
 
@@ -57,14 +61,18 @@ public class MachineService {
             UserRepository userRepository,
             MachineRepository machineRepository,
             RentalRepository rentalRepository,
+            OwnerAppealRepository ownerAppealRepository,
             NotificationService notifications,
+            PayoutService payouts,
             RentalProperties rental,
             MatchingProperties matching
     ) {
         this.userRepository = userRepository;
         this.machineRepository = machineRepository;
         this.rentalRepository = rentalRepository;
+        this.ownerAppealRepository = ownerAppealRepository;
         this.notifications = notifications;
+        this.payouts = payouts;
         this.rental = rental;
         this.matching = matching;
     }
@@ -98,7 +106,7 @@ public class MachineService {
         requireOwner(ownerId);
         int radius = machineRepository.radiusKm(ownerId);
         return new MyMachines(machineRepository.findOwn(ownerId), machineRepository.findCategories(),
-                radius, radius < rental.minRadiusKm());
+                radius, radius < rental.minRadiusKm(), ownerAppealRepository.findMine(ownerId).orElse(null));
     }
 
     @Transactional
@@ -205,10 +213,7 @@ public class MachineService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Rental not found"));
     }
 
-    /**
-     * Reserves the machine. Other requests for the same time are declined.
-     * shortcut: confirms without the 500 taka deposit of SRS 16.4, add the payment before real use.
-     */
+    /** Holds the machine until the renter has paid the deposit. Other requests for the same time are declined. */
     @Transactional
     public Rental accept(Long ownerId, Long rentalId) {
         requireNotSuspended(ownerId);
@@ -228,6 +233,14 @@ public class MachineService {
         return getRental(ownerId, rentalId);
     }
 
+    /** After the gateway has verified the deposit. False when the money has to go back. */
+    @Transactional
+    public boolean confirmPaid(Long rentalId, Long renterId) {
+        Optional<Changed> paid = rentalRepository.confirmPaid(rentalId, renterId);
+        paid.ifPresent(changed -> notifyBoth(changed, Type.RENT_CONFIRMED));
+        return paid.isPresent();
+    }
+
     @Transactional
     public Rental decline(Long ownerId, Long rentalId) {
         requireOwner(ownerId);
@@ -235,7 +248,7 @@ public class MachineService {
         return getRental(ownerId, rentalId);
     }
 
-    /** A confirmed rental that the owner cancels makes the radius of all their machines 1 km smaller. */
+    /** What was paid is shared out. A confirmed rental that the owner cancels makes the radius of all their machines 1 km smaller. */
     @Transactional
     public Rental cancel(Long userId, Long rentalId, CancelRequest why) {
         boolean owner = getRental(userId, rentalId).mine();
@@ -243,6 +256,7 @@ public class MachineService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown reason");
         }
         Changed changed = rentalRepository.cancel(rentalId, userId, why).orElseThrow(MachineService::gone);
+        payouts.splitDeposit(changed, !owner);
         notifications.notify(
                 owner ? changed.customerId() : changed.ownerId(), Type.RENT_CANCELLED, changed.machineName(), rentalId);
         return getRental(userId, rentalId);
@@ -270,9 +284,34 @@ public class MachineService {
 
     @Transactional
     public Rental answerReturn(Long ownerId, Long rentalId, boolean received) {
-        advance(ownerId, rentalId, received ? Step.CONFIRM_RETURN : Step.REJECT_RETURN,
+        Changed changed = advance(ownerId, rentalId, received ? Step.CONFIRM_RETURN : Step.REJECT_RETURN,
                 received ? Type.RENT_COMPLETED : Type.RENT_RETURN_REJECTED);
+        if (received) {
+            payOutDeposit(changed);
+        }
         return getRental(ownerId, rentalId);
+    }
+
+    /** Changes nothing in the rental. The renter hears of it, and admins see it with the overdue machines. */
+    @Transactional
+    public Rental reportNotBack(Long ownerId, Long rentalId) {
+        requireOwner(ownerId);
+        Changed changed = rentalRepository.reportNotBack(rentalId, ownerId).orElseThrow(MachineService::gone);
+        notifyOther(ownerId, changed, Type.RENT_RETURN_REJECTED);
+        return getRental(ownerId, rentalId);
+    }
+
+    /** Nobody can change the rental from here on, until an admin has decided about the damage. */
+    @Transactional
+    void holdForDamage(Long ownerId, Long rentalId) {
+        advance(ownerId, rentalId, Step.REPORT_DAMAGE, Type.RENT_DAMAGE_REPORTED);
+    }
+
+    /** Call it after the decision is saved, since the approved amount counts towards the deposit. */
+    @Transactional
+    void completeAfterDamage(Long rentalId, Long adminId) {
+        payOutDeposit(rentalRepository.completeDisputed(rentalId, adminId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "This claim is already decided")));
     }
 
     /** Counts like a cancellation by the side that did not come. Nobody checks the report, but the
@@ -281,6 +320,7 @@ public class MachineService {
     public Rental reportNoShow(Long userId, Long rentalId) {
         boolean owner = getRental(userId, rentalId).mine();
         Changed changed = rentalRepository.reportNoShow(rentalId, userId, owner).orElseThrow(MachineService::gone);
+        payouts.splitDeposit(changed, owner);
         notifyOther(userId, changed, Type.RENT_NO_SHOW);
         return getRental(userId, rentalId);
     }
@@ -308,9 +348,16 @@ public class MachineService {
         return getRental(userId, rentalId);
     }
 
-    private void advance(Long userId, Long rentalId, Step step, Type news) {
+    private Changed advance(Long userId, Long rentalId, Step step, Type news) {
         requireOwner(userId);
-        notifyOther(userId, rentalRepository.advance(rentalId, userId, step).orElseThrow(MachineService::gone), news);
+        Changed changed = rentalRepository.advance(rentalId, userId, step).orElseThrow(MachineService::gone);
+        notifyOther(userId, changed, news);
+        return changed;
+    }
+
+    /** Call it after the rental is completed, since the late units are final then. */
+    private void payOutDeposit(Changed changed) {
+        payouts.payOutDeposit(changed, rentalRepository.find(changed.ownerId(), changed.id()).orElseThrow());
     }
 
     private void notifyOther(Long userId, Changed changed, Type news) {
@@ -328,9 +375,16 @@ public class MachineService {
     @Transactional
     public void followClock() {
         rentalRepository.completeUnanswered(matching.completionReplyHours())
-                .forEach(changed -> notifyBoth(changed, Type.RENT_COMPLETED));
+                .forEach(changed -> {
+                    payOutDeposit(changed);
+                    notifyBoth(changed, Type.RENT_COMPLETED);
+                });
         rentalRepository.findNewlyOverdue().forEach(changed -> notifyBoth(changed, Type.RENT_OVERDUE));
-        rentalRepository.closeForgotten().forEach(changed -> notifyBoth(changed, Type.RENT_CANCELLED));
+        rentalRepository.closeForgotten().forEach(changed -> {
+            payouts.splitDeposit(changed, false);
+            notifyBoth(changed, Type.RENT_CANCELLED);
+        });
+        rentalRepository.expireUnpaid().forEach(changed -> notifyBoth(changed, Type.RENT_UNPAID));
         for (Changed changed : rentalRepository.expireUnanswered()) {
             notifications.notify(changed.customerId(), Type.RENT_EXPIRED, changed.machineName(), changed.id());
         }

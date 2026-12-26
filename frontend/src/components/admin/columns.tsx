@@ -14,9 +14,9 @@ export const WORK_KINDS = { LIVE: "Live request", DIRECT: "Direct booking", JOB:
 /** In two lines on a narrow screen. */
 const time = (iso: string) => <span className="inline-block min-w-22 whitespace-normal xl:whitespace-nowrap">{formatDateTime(iso)}</span>;
 
-const workLink = (id: number) => (
-  <Link href={`/admin/bookings/work/${id}`} className={`tabular-nums ${LINK}`}>
-    {id}
+export const paidLink = ({ requestId, rentalId }: Pick<AdminPayment, "requestId" | "rentalId">) => (
+  <Link href={`/admin/bookings/${rentalId ? "rentals" : "work"}/${rentalId ?? requestId}`} className={`whitespace-nowrap tabular-nums ${LINK}`}>
+    {rentalId ? `Rental ${rentalId}` : `Work ${requestId}`}
   </Link>
 );
 
@@ -54,7 +54,7 @@ export const PAYMENT_COLUMNS: Column<AdminPayment>[] = [
       </Link>
     ),
   },
-  { label: "Booking", cell: (row) => workLink(row.requestId) },
+  { label: "Booking", cell: (row) => paidLink(row) },
   { label: "Customer", cell: (row) => <PersonLink person={row.payer} /> },
   { label: "Status", cell: (row) => <Status value={row.status} /> },
   { label: "Asked for", sort: "amount", number: true, cell: (row) => formatBdt(row.amount) },
@@ -77,9 +77,9 @@ export const PAYOUT_COLUMNS: Column<AdminPayout>[] = [
       </Link>
     ),
   },
-  { label: "Booking", cell: (row) => workLink(row.requestId) },
+  { label: "Booking", cell: (row) => paidLink(row) },
   { label: "For", cell: (row) => <PersonLink person={row.user} /> },
-  { label: "Kind", cell: (row) => <span className="xl:whitespace-nowrap">{row.refund ? "Refund to customer" : "Share of worker"}</span> },
+  { label: "Kind", cell: (row) => <span className="xl:whitespace-nowrap">{row.refund ? "Refund to customer" : row.rentalId ? "Share of owner" : "Share of worker"}</span> },
   { label: "Status", cell: (row) => <Status value={row.status} /> },
   { label: "bKash", cell: (row) => row.bkashNumber ?? "None" },
   { label: "Amount", sort: "amount", number: true, cell: (row) => formatBdt(row.amount) },

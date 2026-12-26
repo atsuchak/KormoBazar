@@ -7,8 +7,9 @@ import { AuditTable } from "@/components/admin/AuditTable";
 import { allOf, REPORT_COLUMNS, REPORT_TARGETS, without } from "@/components/admin/columns";
 import { DataState } from "@/components/admin/DataState";
 import { DataTable } from "@/components/admin/DataTable";
-import { errorText, formatBdt, formatDateTime, words } from "@/components/admin/format";
+import { formatBdt, formatDateTime, words } from "@/components/admin/format";
 import { caseDecided, useAdminData } from "@/components/admin/hooks";
+import { PrivateChat } from "@/components/admin/PrivateChat";
 import { ReasonDialog } from "@/components/admin/ReasonDialog";
 import { Details, Fact, PersonLink, Section } from "@/components/admin/Section";
 import { Status } from "@/components/admin/Status";
@@ -62,7 +63,7 @@ function Report({ id }: { id: string }) {
       </Section>
       <Section title={report.target === "CHAT" ? "Reported chat" : `${about} when it was reported`}>
         {report.target === "CHAT" ? (
-          <Chat id={report.id} onRead={history.reload} />
+          <PrivateChat path={`reports/${report.id}/chat`} onRead={history.reload} />
         ) : snapshot ? (
           <Snapshot snapshot={snapshot} />
         ) : (
@@ -143,63 +144,6 @@ function Snapshot({ snapshot }: { snapshot: ReportSnapshot }) {
         </ul>
       )}
     </div>
-  );
-}
-
-interface Message {
-  senderId: number;
-  sender: string;
-  text: string;
-  at: string;
-}
-
-function Chat({ id, onRead }: { id: number; onRead: () => void }) {
-  const [messages, setMessages] = useState<Message[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const read = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setMessages((await postAdmin<{ messages: Message[] }>(`reports/${id}/chat`)).messages);
-      onRead();
-    } catch (err) {
-      setError(errorText(err));
-    }
-    setBusy(false);
-  };
-
-  if (!messages) {
-    return (
-      <div className="px-4 pb-4">
-        <p className="mb-3 leading-5 text-ink-soft">This is a private chat. Opening it is written to the audit log.</p>
-        <button type="button" disabled={busy} onClick={() => void read()} className={SECONDARY}>
-          Read the chat
-        </button>
-        {error && (
-          <p role="alert" className="mt-2 text-red-700">
-            {error}
-          </p>
-        )}
-      </div>
-    );
-  }
-  if (messages.length === 0) return <p className="px-4 pb-4 text-ink-soft">No messages were kept</p>;
-  return (
-    <ol className="max-h-120 divide-y divide-ink/8 overflow-y-auto border-t border-ink/10">
-      {messages.map((message, i) => (
-        <li key={i} className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 px-4 py-2.5 leading-5">
-          <time dateTime={message.at} className="tabular-nums text-ink-soft">
-            {formatDateTime(message.at)}
-          </time>
-          <div>
-            <p className="font-medium">{message.sender}</p>
-            <p className="whitespace-pre-line [overflow-wrap:anywhere]">{message.text}</p>
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }
 

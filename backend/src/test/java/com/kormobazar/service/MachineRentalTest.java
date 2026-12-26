@@ -165,7 +165,7 @@ class MachineRentalTest {
     }
 
     @Test
-    void contactOpensAfterTheOwnerAccepts() {
+    void contactOpensAfterTheDepositIsPaid() {
         Machine machine = post(owner, 0);
         Rental asked = rent(renter, machine, 1, 2);
         assertEquals("REQUESTED", asked.status());
@@ -175,8 +175,12 @@ class MachineRentalTest {
         assertStatus(HttpStatus.GONE, () -> machineService.accept(renter, asked.id()));
         assertStatus(HttpStatus.NOT_FOUND, () -> machineService.getRental(user(UserRole.CUSTOMER), asked.id()));
 
-        assertNotNull(machineService.accept(owner, asked.id()).otherPhone());
+        assertNull(machineService.accept(owner, asked.id()).otherPhone());
         assertEquals(Type.RENT_ACCEPTED, latest(renter));
+        assertEquals("AWAITING_PAYMENT", machineService.getRental(renter, asked.id()).status());
+        assertTrue(machineService.confirmPaid(asked.id(), renter));
+        assertFalse(machineService.confirmPaid(asked.id(), renter));
+        assertEquals(Type.RENT_CONFIRMED, latest(owner));
         Rental confirmed = machineService.getRental(renter, asked.id());
         assertEquals("CONFIRMED", confirmed.status());
         assertNotNull(confirmed.otherPhone());
@@ -197,7 +201,7 @@ class MachineRentalTest {
         assertEquals("DECLINED", machineService.getRental(other, overlapping.id()).status());
         assertEquals(Type.RENT_DECLINED, latest(other));
         // The next day is free, the days of a rental end at midnight.
-        assertEquals("CONFIRMED", machineService.accept(owner, after.id()).status());
+        assertEquals("AWAITING_PAYMENT", machineService.accept(owner, after.id()).status());
         assertStatus(HttpStatus.CONFLICT, () -> rent(other, machine, 2, 1));
         assertEquals(2, machineService.getBusyTimes(machine.id()).size());
 
@@ -303,6 +307,8 @@ class MachineRentalTest {
         Long chat = -asked.id();
         assertStatus(HttpStatus.NOT_FOUND, () -> chatService.send(renter, chat, "Hello"));
         machineService.accept(owner, asked.id());
+        assertStatus(HttpStatus.NOT_FOUND, () -> chatService.send(renter, chat, "Hello"));
+        machineService.confirmPaid(asked.id(), renter);
         chatService.send(renter, chat, "When can I come?");
         assertEquals("Test drill", chatService.getChats(owner).getFirst().machineName());
         assertEquals(chat, chatService.getChats(owner).getFirst().id());
@@ -370,6 +376,7 @@ class MachineRentalTest {
         Machine machine = post(owner, 0);
         Rental asked = machineService.rent(renter, machine.id(), request(0, 3, false, "1200"));
         machineService.accept(owner, asked.id());
+        machineService.confirmPaid(asked.id(), renter);
         machineService.handOver(owner, asked.id(), CAMERA);
         machineService.answerHandover(renter, asked.id(), true);
         // Two days have started since the end.
@@ -425,6 +432,7 @@ class MachineRentalTest {
     private Long confirmed(Machine machine, int inDays, int days) {
         Long id = rent(user(UserRole.CUSTOMER), machine, inDays, days).id();
         machineService.accept(owner, id);
+        machineService.confirmPaid(id, renterOf(id));
         return id;
     }
 
@@ -442,6 +450,7 @@ class MachineRentalTest {
         // A new renter each time, since requests per hour are limited.
         Long id = rent(user(UserRole.CUSTOMER), machine, 1, 1).id();
         machineService.accept(owner, id);
+        machineService.confirmPaid(id, renterOf(id));
         machineService.cancel(owner, id, OWNER_WHY);
     }
 

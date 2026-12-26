@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AuditTable } from "@/components/admin/AuditTable";
-import { allOf, PAYOUT_COLUMNS, without } from "@/components/admin/columns";
+import { allOf, paidLink, PAYOUT_COLUMNS, without } from "@/components/admin/columns";
 import { DataState } from "@/components/admin/DataState";
 import { DataTable } from "@/components/admin/DataTable";
 import { formatAmount, formatBdt, formatDateTime } from "@/components/admin/format";
@@ -13,7 +12,7 @@ import { ReasonDialog } from "@/components/admin/ReasonDialog";
 import { SandboxNotice } from "@/components/admin/SandboxNotice";
 import { Details, Fact, PersonLink, Section } from "@/components/admin/Section";
 import { Status } from "@/components/admin/Status";
-import { DANGER, LINK, SECONDARY } from "@/components/admin/styles";
+import { DANGER, SECONDARY } from "@/components/admin/styles";
 import { decidePayment, type AdminPage, type AdminPaymentDetails, type AuditEntry } from "@/lib/api";
 
 export default function AdminPaymentPage() {
@@ -47,9 +46,7 @@ export default function AdminPaymentPage() {
             <PersonLink person={payment.payer} />
           </Fact>
           <Fact label="Booking">
-            <Link href={`/admin/bookings/work/${payment.requestId}`} className={LINK}>
-              Work {payment.requestId}
-            </Link>
+            {paidLink(payment)}
           </Fact>
           <Fact label="Asked for">
             {facts.currency} {formatAmount(payment.amount)}

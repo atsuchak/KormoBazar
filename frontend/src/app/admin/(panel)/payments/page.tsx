@@ -3,6 +3,7 @@
 import { Choice } from "@/components/admin/Choice";
 import { PAYMENT_COLUMNS, PAYOUT_COLUMNS, statusOptions } from "@/components/admin/columns";
 import { DataTable } from "@/components/admin/DataTable";
+import { ExportButton } from "@/components/admin/ExportButton";
 import { DateFilter, SelectFilter, TextFilter } from "@/components/admin/Filters";
 import { formatBdt } from "@/components/admin/format";
 import { useAdminData, useUrlFilters } from "@/components/admin/hooks";
@@ -49,8 +50,8 @@ export default function AdminPaymentsPage() {
         <dl className="grid grid-cols-5 gap-x-6 px-4 pb-2 pt-4 text-base">
           <Fact label="Received">{amount("received")}</Fact>
           <Fact label="Refunded to customers">{amount("refunded")}</Fact>
-          <Fact label="Paid to workers">{amount("paidToWorkers")}</Fact>
-          <Fact label="Held for confirmed work">{amount("held")}</Fact>
+          <Fact label="Paid to workers and owners">{amount("paidToWorkers")}</Fact>
+          <Fact label="Held for work and rentals">{amount("held")}</Fact>
           <Fact label="Kept by KormoBazar">{amount("kept")}</Fact>
         </dl>
         <p className="px-4 pb-1 leading-5 text-ink-soft">
@@ -79,6 +80,7 @@ export default function AdminPaymentsPage() {
             {list.data.total} found
           </p>
         )}
+        <ExportButton path={`${payouts ? "payouts" : "payments"}?${query}`} />
       </div>
       <div className={`flex min-h-40 flex-col overflow-hidden ${PANEL}`}>
         {/* While the other list loads, the old rows do not fit the new columns. */}

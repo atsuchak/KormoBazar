@@ -1,6 +1,7 @@
 package com.kormobazar.repository;
 
 import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.Bill;
 import com.kormobazar.dto.CreateWorkRequest;
 import com.kormobazar.dto.WorkRequestResponse.AcceptedWorker;
@@ -107,9 +108,9 @@ public class WorkRequestRepository {
     );
 
     private final JdbcTemplate jdbcTemplate;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
 
-    public WorkRequestRepository(JdbcTemplate jdbcTemplate, MatchingProperties matching) {
+    public WorkRequestRepository(JdbcTemplate jdbcTemplate, MatchingSettings matching) {
         this.jdbcTemplate = jdbcTemplate;
         this.matching = matching;
     }
@@ -140,19 +141,22 @@ public class WorkRequestRepository {
                 sql, Long.class,
                 customerId, request.note(), request.offerAmount(), request.area().trim(), request.address().trim(),
                 request.longitude(), request.latitude(), request.startAt(), request.endAt(),
-                matching.searchMinutes(), request.categoryId()
+                matching.get().searchMinutes(), request.categoryId()
         ).stream().findFirst();
     }
 
     /** Asks one worker. Empty when the worker is not available for this kind of work. */
     public Optional<Long> createDirect(Long customerId, CreateWorkRequest request) {
+        MatchingProperties terms = matching.get();
         return jdbcTemplate.queryForList("""
                 INSERT INTO work_requests (kind, status, assigned_worker_id, customer_id, category_id, note, offer_amount,
-                                           job_area, job_address, job_location, start_at, end_at, search_expires_at)
+                                           job_area, job_address, job_location, start_at, end_at, search_expires_at,
+                                           advance_amount, advance_customer_share, advance_worker_share)
                 SELECT 'DIRECT', 'REQUESTED', u.id, ?, c.id, ?, ?, ?, ?,
                        ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, t.start_at, ?,
                        LEAST(NOW() + make_interval(hours => ?),
-                             GREATEST(t.start_at, NOW() + make_interval(mins => ?)))
+                             GREATEST(t.start_at, NOW() + make_interval(mins => ?))),
+                       ?, ?, ?
                 FROM users u
                 CROSS JOIN categories c
                 CROSS JOIN (SELECT ?::timestamptz AS start_at) t
@@ -165,22 +169,24 @@ public class WorkRequestRepository {
                 """, Long.class,
                 customerId, request.note(), request.offerAmount(), request.area().trim(), request.address().trim(),
                 request.longitude(), request.latitude(), request.endAt(),
-                matching.bookingReplyHours(), matching.searchMinutes(), request.startAt(),
+                terms.bookingReplyHours(), terms.searchMinutes(),
+                terms.advanceAmount(), terms.cancelCustomerShare(), terms.cancelWorkerShare(), request.startAt(),
                 request.workerId(), request.categoryId()
         ).stream().findFirst();
     }
 
     /** The booking of an accepted applicant, with the time, place and wage of the job post. */
     public Long createForJob(Long jobId, Long workerId) {
+        MatchingProperties terms = matching.get();
         return jdbcTemplate.queryForObject("""
                 INSERT INTO work_requests (kind, status, job_post_id, assigned_worker_id, customer_id, category_id, note,
                                            offer_amount, job_area, job_address, job_location, start_at, end_at,
-                                           search_expires_at)
+                                           search_expires_at, advance_amount, advance_customer_share, advance_worker_share)
                 SELECT 'JOB', 'REQUESTED', id, ?, customer_id, category_id, LEFT(description, 500), wage, job_area,
-                       COALESCE(job_address, job_area), job_location, start_at, end_at, NOW()
+                       COALESCE(job_address, job_area), job_location, start_at, end_at, NOW(), ?, ?, ?
                 FROM job_posts WHERE id = ?
                 RETURNING id
-                """, Long.class, workerId, jobId);
+                """, Long.class, workerId, terms.advanceAmount(), terms.cancelCustomerShare(), terms.cancelWorkerShare(), jobId);
     }
 
     /**
@@ -236,7 +242,7 @@ public class WorkRequestRepository {
     public List<Details> findForCustomer(Long customerId, int limit) {
         return jdbcTemplate.query("""
                 SELECT r.id, r.kind, r.status, r.note, r.offer_amount, r.job_area, r.job_address, r.start_at, r.end_at,
-                       r.auto_accepted,
+                       r.auto_accepted, r.advance_amount,
                        CASE r.completion_submitted_by WHEN r.customer_id THEN 'CUSTOMER' WHEN r.assigned_worker_id THEN 'WORKER' END AS completion_by,
                        (%s) AS cancellable, (%s) AS can_report_no_show, (%s) AS on_the_way, (%s) AS help, r.replaces_id IS NOT NULL AS replacement,
                        (SELECT n.id FROM work_requests n WHERE n.replaces_id = r.id) AS replaced_by,
@@ -249,7 +255,7 @@ public class WorkRequestRepository {
                                         WHEN h.actor_id = r.assigned_worker_id THEN 'WORKER' END
                             FROM work_request_history h WHERE h.request_id = r.id AND h.to_status = 'CANCELLED') END AS cancelled_by,
                        CASE WHEN r.status = 'CONFIRMED' THEN
-                           (SELECT ?::numeric FROM advance_payments a WHERE a.request_id = r.id AND a.status = 'PAID')
+                           (SELECT r.advance_customer_share::numeric FROM advance_payments a WHERE a.request_id = r.id AND a.status = 'PAID')
                        ELSE (SELECT SUM(o.amount) FROM payouts o JOIN advance_payments a ON a.id = o.payment_id
                              WHERE a.request_id = r.id AND o.user_id = r.customer_id) END AS refund,
                        ST_Y(r.job_location::geometry) AS latitude, ST_X(r.job_location::geometry) AS longitude,
@@ -296,7 +302,7 @@ public class WorkRequestRepository {
                                 rs.getString("worker_phone")
                         ),
                         rs.getBoolean("auto_accepted"),
-                        "AWAITING_PAYMENT".equals(rs.getString("status")) ? matching.advanceAmount() : null,
+                        rs.getInt("advance_amount"),
                         rs.getString("completion_by"),
                         rs.getBoolean("cancellable"),
                         rs.getBoolean("can_report_no_show"),
@@ -310,7 +316,7 @@ public class WorkRequestRepository {
                         bill(rs),
                         rs.getString("help")
                 ),
-                matching.extraHourlyFee(), matching.cancelCustomerShare(), customerId, limit
+                matching.get().extraHourlyFee(), customerId, limit
         );
     }
 
@@ -322,7 +328,7 @@ public class WorkRequestRepository {
                   AND NOT EXISTS (SELECT 1 FROM work_request_dispatches d WHERE d.request_id = r.id AND d.status = 'PENDING')
                   AND (r.replaces_id IS NOT NULL OR r.created_at <= NOW() - make_interval(secs => ?) OR NOT %s)
                 ORDER BY r.created_at
-                """.formatted(CANCELS_OFTEN), Long.class, matching.cancelDelaySeconds(), matching.freeCancels());
+                """.formatted(CANCELS_OFTEN), Long.class, matching.get().cancelDelaySeconds(), matching.get().freeCancels());
     }
 
     /**
@@ -378,10 +384,10 @@ public class WorkRequestRepository {
                 RETURNING worker_id
                 """.formatted(SCORE, CANCELS_OFTEN);
         return jdbcTemplate.queryForList(
-                sql, Long.class, matching.responseWindowSeconds(),
-                matching.distanceWeight(), radiusKm, matching.jobsWeight(), matching.cancelWeight(), matching.priceWeight(),
-                matching.lowRating(), matching.freeCancels(), requestId,
-                matching.presenceTimeoutSeconds(), radiusKm, matching.batchSize()
+                sql, Long.class, matching.get().responseWindowSeconds(),
+                matching.get().distanceWeight(), radiusKm, matching.get().jobsWeight(), matching.get().cancelWeight(), matching.get().priceWeight(),
+                matching.get().lowRating(), matching.get().freeCancels(), requestId,
+                matching.get().presenceTimeoutSeconds(), radiusKm, matching.get().batchSize()
         );
     }
 
@@ -423,7 +429,7 @@ public class WorkRequestRepository {
                 UPDATE work_requests
                 SET assigned_worker_id = ?, hold_expires_at = NOW() + make_interval(mins => ?)
                 WHERE id = ?
-                """, workerId, matching.holdMinutes(), requestId);
+                """, workerId, matching.get().holdMinutes(), requestId);
         String before = jdbcTemplate.queryForObject(
                 "SELECT status FROM work_requests WHERE id = ?", String.class, requestId);
         String after = jdbcTemplate.queryForObject(
@@ -550,7 +556,7 @@ public class WorkRequestRepository {
                 WHERE r.id = ? AND r.kind = 'LIVE' AND u.suspended_at IS NULL
                 ON CONFLICT DO NOTHING
                 RETURNING id
-                """, Long.class, matching.replacementMinMinutes(), requestId).stream().findFirst();
+                """, Long.class, matching.get().replacementMinMinutes(), requestId).stream().findFirst();
         // Who said no or cancelled is not asked again.
         next.ifPresent(nextId -> jdbcTemplate.update("""
                 INSERT INTO work_request_dispatches (request_id, worker_id, distance_m, status, sent_at, expires_at)
@@ -617,7 +623,7 @@ public class WorkRequestRepository {
                 SELECT 1 FROM work_requests
                 WHERE id = ? AND assigned_worker_id = ?
                   AND NOT ST_DWithin(job_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
-                """, Integer.class, requestId, workerId, longitude, latitude, matching.startRadiusMeters()).isEmpty();
+                """, Integer.class, requestId, workerId, longitude, latitude, matching.get().startRadiusMeters()).isEmpty();
     }
 
     /** True while the worker of this user's booking could come and start, which is when the location is shared. */
@@ -665,7 +671,7 @@ public class WorkRequestRepository {
                                  (completion_submitted_at - work_started_at) - (end_at - start_at)) / 60) - ?)::int AS minutes
                       FROM work_requests WHERE id = ? AND work_started_at IS NOT NULL) t
                 WHERE r.id = t.id
-                """, matching.extraHourlyFee(), matching.extraFreeMinutes(), requestId);
+                """, matching.get().extraHourlyFee(), matching.get().extraFreeMinutes(), requestId);
     }
 
     /** The other side says the work is not done yet, so both can submit it again later. An admin may need what was refused. */
@@ -712,14 +718,14 @@ public class WorkRequestRepository {
     public List<Long> findUnansweredCompletions() {
         return jdbcTemplate.queryForList(
                 "SELECT r.id FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " ORDER BY r.id LIMIT 100",
-                Long.class, matching.completionReplyHours());
+                Long.class, matching.get().completionReplyHours());
     }
 
     /** Ends the work without the other side. Empty when they have answered in the meantime. */
     public Optional<Booking> completeUnanswered(Long requestId) {
         Optional<Booking> booking = jdbcTemplate.query("SELECT r.status AS old_status, " + BOOKING_COLUMNS
                         + " FROM work_requests r WHERE " + COMPLETION_UNANSWERED + " AND r.id = ? FOR UPDATE",
-                BOOKING, matching.completionReplyHours(), requestId).stream().findFirst();
+                BOOKING, matching.get().completionReplyHours(), requestId).stream().findFirst();
         booking.ifPresent(found -> markCompleted(requestId, null));
         return booking;
     }
@@ -781,7 +787,7 @@ public class WorkRequestRepository {
         jdbcTemplate.update("""
                 UPDATE worker_profiles SET is_online = FALSE, live_location = NULL
                 WHERE is_online AND last_seen_at < NOW() - make_interval(mins => ?)
-                """, matching.autoOfflineMinutes());
+                """, matching.get().autoOfflineMinutes());
     }
 
     public void expireDispatches() {

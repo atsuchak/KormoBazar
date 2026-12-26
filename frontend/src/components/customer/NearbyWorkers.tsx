@@ -32,8 +32,8 @@ function merge(old: WorkerMapData | null, next: WorkerMapData): WorkerMapData {
   if (!old) return next;
   const samePlace = old.center.latitude === next.center.latitude && old.center.longitude === next.center.longitude;
   const sameWorkers = JSON.stringify(old.workers) === JSON.stringify(next.workers);
-  if (samePlace && sameWorkers) return old;
-  return { center: samePlace ? old.center : next.center, workers: sameWorkers ? old.workers : next.workers };
+  if (samePlace && sameWorkers && old.radiusKm === next.radiusKm) return old;
+  return { center: samePlace ? old.center : next.center, radiusKm: next.radiusKm, workers: sameWorkers ? old.workers : next.workers };
 }
 
 /** A button with the number of online workers nearby. It expands into their map, a tap on a pin opens the worker. */
@@ -138,7 +138,7 @@ export function NearbyWorkers({ hasSavedPlace, kind }: NearbyWorkersProps) {
           <span className="min-w-0 flex-1">
             <span className="block text-lg font-semibold leading-7">{homeCopy.nearby}</span>
             <span aria-live="polite" className={`block text-sm leading-5 ${open ? "text-ink-soft" : ""}`}>
-              {!data ? copy.note : workers.length > 0 ? copy.count(formatNumber(workers.length, lang)) : copy.empty}
+              {!data ? copy.note : workers.length > 0 ? copy.count(formatNumber(workers.length, lang)) : copy.empty(formatNumber(data.radiusKm, lang))}
             </span>
           </span>
           {open ? (

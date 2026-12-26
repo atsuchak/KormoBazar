@@ -41,7 +41,7 @@ public class AccountRepository {
                     OR EXISTS (SELECT 1 FROM machine_rentals r JOIN machines m ON m.id = r.machine_id
                                WHERE (r.customer_id = ? OR m.owner_id = ?)
                                  AND r.status IN %s)
-                """.formatted(RentalRepository.ACTIVE), Boolean.class, userId, userId, userId, userId);
+                """.formatted(RentalRepository.BLOCKING), Boolean.class, userId, userId, userId, userId);
     }
 
     /** Money that waits for a bKash number. */
@@ -120,10 +120,11 @@ public class AccountRepository {
                        job_location = ST_SnapToGrid(job_location::geometry, 0.005)::geography
                 WHERE customer_id = ?
                 """, userId);
-        // Of the machine rentals only the ones that took place stay for the other side.
+        // Of the machine rentals only the ones that took place or had a payment stay.
         jdbcTemplate.update("""
                 DELETE FROM machine_rentals r USING machines m
                 WHERE m.id = r.machine_id AND r.status <> 'COMPLETED' AND ? IN (r.customer_id, m.owner_id)
+                  AND NOT EXISTS (SELECT 1 FROM advance_payments a WHERE a.rental_id = r.id)
                 """, userId);
         jdbcTemplate.update("UPDATE machine_rentals SET note = NULL WHERE customer_id = ?", userId);
         jdbcTemplate.update("""
@@ -131,6 +132,7 @@ public class AccountRepository {
                 WHERE owner_id = ?
                 """, userId);
         jdbcTemplate.update("UPDATE work_request_history SET cancel_note = NULL WHERE actor_id = ?", userId);
+        jdbcTemplate.update("UPDATE machine_rental_history SET cancel_note = NULL WHERE actor_id = ?", userId);
         // The stars belong to the rating of the other side.
         jdbcTemplate.update("UPDATE reviews SET comment = NULL WHERE reviewer_id = ?", userId);
         // Copies for an open report stay until an admin has decided, see ReportRepository.
@@ -143,10 +145,17 @@ public class AccountRepository {
                        worker_statement = CASE WHEN r.assigned_worker_id = ? THEN NULL ELSE worker_statement END
                 FROM work_requests r WHERE r.id = d.request_id AND ? IN (r.customer_id, r.assigned_worker_id)
                 """, userId, userId, userId);
+        jdbcTemplate.update("""
+                UPDATE rental_damage_claims d SET owner_statement = CASE WHEN m.owner_id = ? THEN NULL ELSE owner_statement END,
+                       renter_statement = CASE WHEN r.customer_id = ? THEN NULL ELSE renter_statement END
+                FROM machine_rentals r JOIN machines m ON m.id = r.machine_id
+                WHERE r.id = d.rental_id AND ? IN (r.customer_id, m.owner_id)
+                """, userId, userId, userId);
         jdbcTemplate.update("UPDATE payouts SET bkash_number = NULL WHERE user_id = ?", userId);
         for (String own : List.of(
                 "chat_messages WHERE sender_id = ?",
                 "no_show_appeals WHERE user_id = ?",
+                "owner_appeals WHERE user_id = ?",
                 "reviews WHERE reviewee_id = ?",
                 "job_applications WHERE worker_id = ?",
                 "work_request_dispatches WHERE worker_id = ?",

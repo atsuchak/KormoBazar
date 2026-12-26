@@ -6,6 +6,8 @@ import com.kormobazar.dto.AdminDtos.BookingRow;
 import com.kormobazar.dto.AdminDtos.BookingType;
 import com.kormobazar.dto.AdminDtos.CategoryName;
 import com.kormobazar.dto.AdminDtos.JobDetails;
+import com.kormobazar.dto.AdminDtos.NextRental;
+import com.kormobazar.dto.AdminDtos.OverdueRental;
 import com.kormobazar.dto.AdminDtos.Page;
 import com.kormobazar.dto.AdminDtos.PaymentRow;
 import com.kormobazar.dto.AdminDtos.PayoutRow;
@@ -19,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -73,24 +76,45 @@ public class AdminBookingRepository {
     public Page<BookingRow> find(
             BookingType type, String query, String status, String kind, Long categoryId, LocalDate from, LocalDate to,
             String sort, boolean ascending, int limit, int offset) {
-        String like = AdminRepository.like(query);
         long[] total = {0};
         List<BookingRow> items = jdbcTemplate.query("""
-                SELECT t.*, COUNT(*) OVER () AS total FROM (%s) t
+                SELECT t.*, COUNT(*) OVER () AS total %s
+                ORDER BY %s %s, t.id DESC LIMIT ? OFFSET ?
+                """.formatted(matching(type), SORT.getOrDefault(sort, "t.created_at"), ascending ? "ASC" : "DESC"),
+                (rs, rowNum) -> {
+                    total[0] = rs.getLong("total");
+                    return row(rs);
+                },
+                AdminRepository.paged(filters(query, status, kind, categoryId, from, to), limit, offset));
+        return new Page<>(items, total[0], limit);
+    }
+
+    /** Every row that fits, one after the other. */
+    public void forEach(
+            BookingType type, String query, String status, String kind, Long categoryId, LocalDate from, LocalDate to,
+            Consumer<BookingRow> each) {
+        AdminRepository.stream(jdbcTemplate, "SELECT t.* " + matching(type) + " ORDER BY t.id",
+                rs -> each.accept(row(rs)), filters(query, status, kind, categoryId, from, to));
+    }
+
+    /** Takes {@link #filters}. */
+    private static String matching(BookingType type) {
+        return """
+                FROM (%s) t
                 WHERE (t.id::text = ? OR t.customer_name ILIKE ? OR t.provider_name ILIKE ?)
                   AND (?::text IS NULL OR t.status = ?)
                   AND (?::text IS NULL OR t.kind = ?)
                   AND (?::bigint IS NULL OR t.category_id = ?)
                   AND (?::date IS NULL OR t.created_at >= ?::date::timestamp AT TIME ZONE 'Asia/Dhaka')
                   AND (?::date IS NULL OR t.created_at < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')
-                ORDER BY %s %s, t.id DESC LIMIT ? OFFSET ?
-                """.formatted(ROWS.get(type), SORT.getOrDefault(sort, "t.created_at"), ascending ? "ASC" : "DESC"),
-                (rs, rowNum) -> {
-                    total[0] = rs.getLong("total");
-                    return row(rs);
-                },
-                query.trim(), like, like, status, status, kind, kind, categoryId, categoryId, from, from, to, to, limit, offset);
-        return new Page<>(items, total[0], limit);
+                """.formatted(ROWS.get(type));
+    }
+
+    private static Object[] filters(
+            String query, String status, String kind, Long categoryId, LocalDate from, LocalDate to) {
+        String like = AdminRepository.like(query);
+        return new Object[] {
+            query.trim(), like, like, status, status, kind, kind, categoryId, categoryId, from, from, to, to};
     }
 
     public Optional<BookingRow> findRow(BookingType type, Long id) {
@@ -124,6 +148,51 @@ public class AdminBookingRepository {
     /** Oldest first. */
     public List<StatusChange> findRentalTimeline(Long rentalId) {
         return findTimeline("machine_rental_history h", "h.rental_id", rentalId);
+    }
+
+    /** When the photos of a stage arrived, all of them come together. Null without any. */
+    public OffsetDateTime findPhotosAt(Long rentalId, String stage) {
+        return jdbcTemplate.queryForObject(
+                "SELECT MAX(taken_at) FROM machine_rental_photos WHERE rental_id = ? AND stage = ?",
+                OffsetDateTime.class, rentalId, stage);
+    }
+
+    /** Reported by the owner first, then the longest overdue. */
+    public Page<OverdueRental> findOverdue(int limit, int offset) {
+        long[] total = {0};
+        List<OverdueRental> items = jdbcTemplate.query("""
+                SELECT r.id, m.name, r.customer_id, u.full_name AS customer_name, u.phone, m.owner_id,
+                       o.full_name AS owner_name, r.end_at, r.not_back_reported_at,
+                       n.id AS next_id, n.customer_id AS next_customer_id, w.full_name AS next_customer_name,
+                       n.status AS next_status, n.start_at AS next_start_at, COUNT(*) OVER () AS total
+                FROM machine_rentals r
+                JOIN machines m ON m.id = r.machine_id
+                JOIN users u ON u.id = r.customer_id
+                JOIN users o ON o.id = m.owner_id
+                LEFT JOIN LATERAL (SELECT * FROM machine_rentals x
+                                   WHERE x.machine_id = r.machine_id AND x.status IN ('AWAITING_PAYMENT', 'CONFIRMED')
+                                     AND x.end_at > NOW()
+                                   ORDER BY x.start_at LIMIT 1) n ON TRUE
+                LEFT JOIN users w ON w.id = n.customer_id
+                WHERE r.status = 'IN_USE' AND r.end_at < NOW()
+                ORDER BY r.not_back_reported_at IS NULL, r.end_at, r.id LIMIT ? OFFSET ?
+                """,
+                (rs, rowNum) -> {
+                    total[0] = rs.getLong("total");
+                    Long next = rs.getObject("next_id", Long.class);
+                    return new OverdueRental(
+                            rs.getLong("id"),
+                            rs.getString("name"),
+                            person(rs, "customer_id", "customer_name"),
+                            rs.getString("phone"),
+                            person(rs, "owner_id", "owner_name"),
+                            time(rs, "end_at"),
+                            time(rs, "not_back_reported_at"),
+                            next == null ? null : new NextRental(
+                                    next, person(rs, "next_customer_id", "next_customer_name"),
+                                    rs.getString("next_status"), time(rs, "next_start_at")));
+                }, limit, offset);
+        return new Page<>(items, total[0], limit);
     }
 
     /** The full address of the machine. */

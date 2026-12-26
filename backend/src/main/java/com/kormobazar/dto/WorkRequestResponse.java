@@ -15,7 +15,7 @@ public record WorkRequestResponse(Long id, String status) {
      * @param workersAsked how many workers have received it so far
      * @param worker the chosen or accepted worker, null while searching
      * @param autoAccepted the customer took the listed price, so the worker was not asked
-     * @param advanceAmount what confirms the booking, only while AWAITING_PAYMENT
+     * @param advanceAmount taka that confirms this booking when it is for a later day
      * @param completionBy CUSTOMER or WORKER, who says that the work is done while the other side has not answered yet, otherwise null
      * @param cancellable the confirmed work can still be cancelled
      * @param canReportNoShow the booked time has come and the worker has not started
@@ -47,7 +47,7 @@ public record WorkRequestResponse(Long id, String status) {
             int workersAsked,
             AcceptedWorker worker,
             boolean autoAccepted,
-            Integer advanceAmount,
+            int advanceAmount,
             String completionBy,
             boolean cancellable,
             boolean canReportNoShow,

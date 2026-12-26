@@ -24,13 +24,20 @@ export const ACTIONS: Record<AuditEntry["action"], string> = {
   REFUND_PAYMENT: "Payment refunded",
   CLOSE_PAYMENT: "Payment closed",
   CLOSE_REPORT: "Report closed",
-  READ_CHAT: "Reported chat read",
+  READ_CHAT: "Chat read",
   HIDE_CONTENT: "Content hidden",
   SHOW_CONTENT: "Content shown again",
   DECIDE_DISPUTE: "Dispute decided",
   DECIDE_APPEAL: "Appeal decided",
   ADD_CATEGORY: "Category added",
   EDIT_CATEGORY: "Category changed",
+  CHANGE_SETTINGS: "Settings changed",
+  SEND_ANNOUNCEMENT: "Announcement sent",
+  CHECK_HINT: "Suspicious activity checked",
+  EXPORT_DATA: "Data exported",
+  DECIDE_DAMAGE: "Damage claim decided",
+  DECIDE_OWNER_APPEAL: "Owner appeal decided",
+  REMIND_RENTER: "Renter reminded",
 };
 
 /** The backend words its refusals for people, everything else is a connection or server problem. */

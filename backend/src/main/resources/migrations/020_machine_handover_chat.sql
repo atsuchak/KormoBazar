@@ -1,15 +1,16 @@
 -- Runs on every start, so each statement must be safe to repeat.
 
--- CONFIRMED -> HANDOVER_SUBMITTED (owner took photos) -> IN_USE (renter agreed)
+-- AWAITING_PAYMENT (owner accepted) -> CONFIRMED (deposit paid) -> HANDOVER_SUBMITTED (owner took photos) -> IN_USE (renter agreed)
 -- -> RETURN_SUBMITTED (renter took photos) -> COMPLETED (owner agreed, or no answer).
+-- Or RETURN_SUBMITTED -> DISPUTED (owner reported damage) -> COMPLETED (an admin decided), see migration 033.
 ALTER TABLE machine_rentals DROP CONSTRAINT IF EXISTS machine_rentals_status_check;
 ALTER TABLE machine_rentals ADD CONSTRAINT machine_rentals_status_check CHECK (status IN
-    ('REQUESTED', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'COMPLETED',
-     'DECLINED', 'CANCELLED', 'EXPIRED'));
+    ('REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED',
+     'COMPLETED', 'DECLINED', 'CANCELLED', 'EXPIRED'));
 ALTER TABLE machine_rentals DROP CONSTRAINT IF EXISTS no_overlapping_rentals;
 ALTER TABLE machine_rentals ADD CONSTRAINT no_overlapping_rentals EXCLUDE USING gist
     (machine_id WITH =, tstzrange(start_at, end_at) WITH &&)
-    WHERE (status IN ('CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED'));
+    WHERE (status IN ('AWAITING_PAYMENT', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED'));
 -- When the renter gave the machine back. The late fee counts up to here.
 ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS return_submitted_at TIMESTAMPTZ;
 ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS overdue_notified BOOLEAN NOT NULL DEFAULT FALSE;

@@ -1,6 +1,6 @@
 package com.kormobazar.service;
 
-import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.GigRequest;
 import com.kormobazar.dto.NotificationResponses.Type;
 import com.kormobazar.dto.PresenceRequest;
@@ -43,7 +43,7 @@ public class WorkerService {
     private final WorkRequestRepository workRequestRepository;
     private final ProfileService profileService;
     private final NotificationService notifications;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
 
     public WorkerService(
             UserRepository userRepository,
@@ -51,7 +51,7 @@ public class WorkerService {
             WorkRequestRepository workRequestRepository,
             ProfileService profileService,
             NotificationService notifications,
-            MatchingProperties matching
+            MatchingSettings matching
     ) {
         this.userRepository = userRepository;
         this.workerRepository = workerRepository;
@@ -136,7 +136,7 @@ public class WorkerService {
                 ? new GeoPoint(latitude, longitude)
                 : workerRepository.findLocation(workerId)
                         .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Location is needed to show the map"));
-        List<MapJob> jobs = workerRepository.findJobsNear(workerId, center, matching.radiusMaxKm(), MAP_LIMIT);
+        List<MapJob> jobs = workerRepository.findJobsNear(workerId, center, matching.get().radiusMaxKm(), MAP_LIMIT);
         return new JobMap(center, jobs, findHotZones(jobs));
     }
 
@@ -149,18 +149,18 @@ public class WorkerService {
             List<MapJob> busiest = List.of();
             for (MapJob candidate : left) {
                 List<MapJob> near = left.stream()
-                        .filter(other -> metersBetween(candidate, other) <= matching.hotZoneRadiusMeters())
+                        .filter(other -> metersBetween(candidate, other) <= matching.get().hotZoneRadiusMeters())
                         .toList();
                 if (near.size() > busiest.size()) {
                     center = candidate;
                     busiest = near;
                 }
             }
-            if (center == null || busiest.size() < matching.hotZoneMinJobs()) {
+            if (center == null || busiest.size() < matching.get().hotZoneMinJobs()) {
                 return zones;
             }
             zones.add(new HotZone(
-                    center.latitude(), center.longitude(), matching.hotZoneRadiusMeters(), busiest.size()));
+                    center.latitude(), center.longitude(), matching.get().hotZoneRadiusMeters(), busiest.size()));
             left.removeAll(busiest);
         }
     }

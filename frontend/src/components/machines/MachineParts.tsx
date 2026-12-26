@@ -92,14 +92,15 @@ export function rentalWhen({ rentUnit, startAt, endAt }: Rental, lang: "bn" | "e
 }
 
 export const isOpenRental = ({ status, endAt }: Rental) =>
-  ["REQUESTED", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED"].includes(status) ||
+  ["REQUESTED", "AWAITING_PAYMENT", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED", "DISPUTED"].includes(status) ||
   (status === "CONFIRMED" && !isPast(endAt));
 
 export function rentalStatus(rental: Rental, lang: "bn" | "en"): string {
   const { rental: copy } = machineContent[lang];
   // The side that has to press something now.
-  const asked = { REQUESTED: rental.mine, HANDOVER_SUBMITTED: !rental.mine, RETURN_SUBMITTED: rental.mine };
+  const asked = { REQUESTED: rental.mine, HANDOVER_SUBMITTED: !rental.mine, RETURN_SUBMITTED: rental.mine, DISPUTED: rental.damage?.canAnswer };
   if (rental.status in asked && asked[rental.status as keyof typeof asked]) return copy.answerNow;
+  if (rental.status === "EXPIRED" && rental.payBy) return copy.unpaid;
   return rental.status === "CONFIRMED" && isPast(rental.endAt) ? copy.ended : copy.status[rental.status];
 }
 

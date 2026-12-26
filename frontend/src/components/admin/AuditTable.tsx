@@ -10,7 +10,7 @@ import type { AdminPage, AuditEntry } from "@/lib/api";
 const text = (value: unknown) => (value === undefined || value === null ? "none" : /^[A-Z_]+$/.test(String(value)) ? words(String(value)) : String(value));
 
 /** Targets with a page of their own. */
-const PAGES: Record<string, string> = { PAYMENT: "payments", REPORT: "reports", DISPUTE: "disputes" };
+const PAGES: Record<string, string> = { PAYMENT: "payments", REPORT: "reports", DISPUTE: "disputes", DAMAGE_CLAIM: "damage", OWNER_APPEAL: "owner-appeals", RENTAL: "bookings/rentals" };
 
 /** "Status: Active to Suspended" for every value that changed, "Name: Mason" for one that is new. */
 function changes({ oldValues, newValues }: AuditEntry): string[] {
@@ -40,7 +40,8 @@ const COLUMNS: Column<AuditEntry>[] = [
           {words(entry.targetType)} {entry.targetId}
         </Link>
       ) : (
-        `${words(entry.targetType)} ${entry.targetId}`
+        // Settings and exports are not one thing of many.
+        `${words(entry.targetType)} ${entry.targetId || ""}`
       ),
   },
   { label: "Reason", cell: (entry) => <p className="min-w-36 whitespace-pre-line [overflow-wrap:anywhere]">{entry.reason}</p> },

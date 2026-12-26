@@ -8,6 +8,7 @@ import { DataState } from "@/components/admin/DataState";
 import { DataTable } from "@/components/admin/DataTable";
 import { formatBdt, formatDateTime } from "@/components/admin/format";
 import { caseDecided, useAdminData } from "@/components/admin/hooks";
+import { PrivateChat } from "@/components/admin/PrivateChat";
 import { ReasonDialog } from "@/components/admin/ReasonDialog";
 import { SandboxNotice } from "@/components/admin/SandboxNotice";
 import { Details, Fact, PersonLink, Section } from "@/components/admin/Section";
@@ -61,6 +62,9 @@ function Dispute({ details, reload }: { details: AdminDisputeDetails; reload: ()
             </div>
           ))}
         </dl>
+      </Section>
+      <Section title="Chat">
+        <PrivateChat path={`disputes/${dispute.id}/chat`} />
       </Section>
       <Section title="Work">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pb-4 xl:grid-cols-3">

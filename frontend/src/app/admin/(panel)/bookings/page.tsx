@@ -3,6 +3,7 @@
 import { Choice } from "@/components/admin/Choice";
 import { BOOKING_TYPES, bookingColumns, statusOptions, WORK_KINDS, type BookingType } from "@/components/admin/columns";
 import { DataTable } from "@/components/admin/DataTable";
+import { ExportButton } from "@/components/admin/ExportButton";
 import { DateFilter, SelectFilter, TextFilter } from "@/components/admin/Filters";
 import { useAdminData, useUrlFilters } from "@/components/admin/hooks";
 import { PANEL } from "@/components/admin/styles";
@@ -12,7 +13,7 @@ const STATUSES: Record<BookingType, Record<string, string>> = {
   work: statusOptions("OPEN", "REQUESTED", "HELD", "AWAITING_PAYMENT", "CONFIRMED", "COMPLETED", "DECLINED", "CANCELLED", "EXPIRED"),
   jobs: statusOptions("OPEN", "PARTIALLY_FILLED", "FILLED", "CANCELLED", "EXPIRED"),
   rentals: statusOptions(
-    "REQUESTED", "CONFIRMED", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED", "COMPLETED", "DECLINED", "CANCELLED", "EXPIRED"
+    "REQUESTED", "AWAITING_PAYMENT", "CONFIRMED", "HANDOVER_SUBMITTED", "IN_USE", "RETURN_SUBMITTED", "DISPUTED", "COMPLETED", "DECLINED", "CANCELLED", "EXPIRED"
   ),
 };
 
@@ -58,6 +59,7 @@ export default function AdminBookingsPage() {
             {list.data.total} found
           </p>
         )}
+        <ExportButton path={`${type}?${pick("q", "status", "kind", "category", "from", "to")}`} />
       </div>
       <div className={`flex min-h-0 flex-col overflow-hidden ${PANEL}`}>
         <DataTable

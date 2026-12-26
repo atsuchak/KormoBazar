@@ -8,12 +8,17 @@ import com.kormobazar.dto.CaseDtos.AppealRow;
 import com.kormobazar.dto.CaseDtos.CategoryRow;
 import com.kormobazar.dto.CaseDtos.ContentKind;
 import com.kormobazar.dto.CaseDtos.ContentRow;
+import com.kormobazar.dto.CaseDtos.DamageDetails;
+import com.kormobazar.dto.CaseDtos.DamageRow;
 import com.kormobazar.dto.CaseDtos.DecideAppeal;
+import com.kormobazar.dto.CaseDtos.DecideDamage;
 import com.kormobazar.dto.CaseDtos.DecideDispute;
 import com.kormobazar.dto.CaseDtos.DecideReport;
 import com.kormobazar.dto.CaseDtos.DisputeDetails;
 import com.kormobazar.dto.CaseDtos.DisputeRow;
 import com.kormobazar.dto.CaseDtos.EditCategory;
+import com.kormobazar.dto.CaseDtos.OwnerAppealDetails;
+import com.kormobazar.dto.CaseDtos.OwnerAppealRow;
 import com.kormobazar.dto.CaseDtos.ReportDetails;
 import com.kormobazar.dto.CaseDtos.ReportRow;
 import com.kormobazar.dto.CaseDtos.ReportTarget;
@@ -21,7 +26,9 @@ import com.kormobazar.dto.CaseDtos.ReportedChat;
 import com.kormobazar.dto.MessageResponse;
 import com.kormobazar.service.AppealService;
 import com.kormobazar.service.ContentService;
+import com.kormobazar.service.DamageService;
 import com.kormobazar.service.DisputeService;
+import com.kormobazar.service.OwnerAppealService;
 import com.kormobazar.service.ReportService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -39,7 +46,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Reports, disputes, appeals, hidden content and categories in the admin panel.
+ * Reports, disputes, appeals, damage, hidden content and categories in the admin panel.
  * SecurityConfig checks the role in the database before any of this runs.
  */
 @RestController
@@ -53,14 +60,18 @@ public class AdminCaseController {
     private final DisputeService disputeService;
     private final AppealService appealService;
     private final ContentService contentService;
+    private final DamageService damageService;
+    private final OwnerAppealService ownerAppealService;
 
     public AdminCaseController(
             ReportService reportService, DisputeService disputeService, AppealService appealService,
-            ContentService contentService) {
+            ContentService contentService, DamageService damageService, OwnerAppealService ownerAppealService) {
         this.reportService = reportService;
         this.disputeService = disputeService;
         this.appealService = appealService;
         this.contentService = contentService;
+        this.damageService = damageService;
+        this.ownerAppealService = ownerAppealService;
     }
 
     /** @param open left out means all of them */
@@ -102,6 +113,12 @@ public class AdminCaseController {
         return disputeService.getDispute(id);
     }
 
+    /** Not a GET, since it writes to the audit log. */
+    @PostMapping("/disputes/{id}/chat")
+    public ReportedChat readWorkChat(@CurrentUserId Long adminId, @PathVariable Long id) {
+        return disputeService.readChat(adminId, id);
+    }
+
     @PostMapping("/disputes/{id}/decide")
     public DisputeDetails decideDispute(
             @CurrentUserId Long adminId, @PathVariable Long id, @Valid @RequestBody DecideDispute body) {
@@ -119,6 +136,48 @@ public class AdminCaseController {
     public AppealRow decideAppeal(
             @CurrentUserId Long adminId, @PathVariable Long id, @Valid @RequestBody DecideAppeal body) {
         return appealService.decide(adminId, id, body);
+    }
+
+    @GetMapping("/damage-claims")
+    public Page<DamageRow> getDamageClaims(
+            @RequestParam(required = false) Boolean open,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(MAX_PAGE) int page) {
+        return damageService.getClaims(open, page);
+    }
+
+    @GetMapping("/damage-claims/{id}")
+    public DamageDetails getDamageClaim(@PathVariable Long id) {
+        return damageService.getClaim(id);
+    }
+
+    /** Not a GET, since it writes to the audit log. */
+    @PostMapping("/damage-claims/{id}/chat")
+    public ReportedChat readRentalChat(@CurrentUserId Long adminId, @PathVariable Long id) {
+        return damageService.readChat(adminId, id);
+    }
+
+    @PostMapping("/damage-claims/{id}/decide")
+    public DamageDetails decideDamage(
+            @CurrentUserId Long adminId, @PathVariable Long id, @Valid @RequestBody DecideDamage body) {
+        return damageService.decide(adminId, id, body);
+    }
+
+    @GetMapping("/owner-appeals")
+    public Page<OwnerAppealRow> getOwnerAppeals(
+            @RequestParam(required = false) Boolean open,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(MAX_PAGE) int page) {
+        return ownerAppealService.getAppeals(open, page);
+    }
+
+    @GetMapping("/owner-appeals/{id}")
+    public OwnerAppealDetails getOwnerAppeal(@PathVariable Long id) {
+        return ownerAppealService.getAppeal(id);
+    }
+
+    @PostMapping("/owner-appeals/{id}/decide")
+    public OwnerAppealDetails decideOwnerAppeal(
+            @CurrentUserId Long adminId, @PathVariable Long id, @Valid @RequestBody DecideAppeal body) {
+        return ownerAppealService.decide(adminId, id, body);
     }
 
     @GetMapping("/content/{kind}")

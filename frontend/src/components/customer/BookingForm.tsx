@@ -328,7 +328,7 @@ export function BookingForm({ mode, home, worker, again, work, gigId, day: first
     direct: !atListedPrice
       ? [copy.sendOffer, copy.offerNote]
       : later
-        ? [copy.sendAdvance(advanceMoney), copy.advancePayNote]
+        ? [copy.sendAdvance(advanceMoney), copy.advancePayNote(formatNumber(home.holdMinutes, lang))]
         : [copy.sendBooking, copy.bookingNote],
   }[mode];
 

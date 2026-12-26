@@ -1,6 +1,6 @@
 package com.kormobazar.repository;
 
-import com.kormobazar.config.MatchingProperties;
+import com.kormobazar.config.MatchingSettings;
 import com.kormobazar.dto.GigRequest;
 import com.kormobazar.dto.GigRequest.PriceUnit;
 import com.kormobazar.dto.ProfileResponse.GeoPoint;
@@ -88,9 +88,9 @@ public class WorkerRepository {
     );
 
     private final JdbcTemplate jdbcTemplate;
-    private final MatchingProperties matching;
+    private final MatchingSettings matching;
 
-    public WorkerRepository(JdbcTemplate jdbcTemplate, MatchingProperties matching) {
+    public WorkerRepository(JdbcTemplate jdbcTemplate, MatchingSettings matching) {
         this.jdbcTemplate = jdbcTemplate;
         this.matching = matching;
     }
@@ -112,7 +112,7 @@ public class WorkerRepository {
                 rs.getString("completion_by"),
                 rs.getBoolean("cancellable"),
                 !rs.getBoolean("startable") ? null : new StartPlace(
-                        rs.getDouble("job_lat"), rs.getDouble("job_lng"), matching.startRadiusMeters()),
+                        rs.getDouble("job_lat"), rs.getDouble("job_lng"), matching.get().startRadiusMeters()),
                 time(rs, "work_started_at"),
                 WorkRequestRepository.bill(rs),
                 rs.getString("help")
@@ -177,7 +177,7 @@ public class WorkerRepository {
                         time(rs, "start_at"),
                         time(rs, "end_at"),
                         rs.getInt("seconds_left"),
-                        matching.responseWindowSeconds()
+                        matching.get().responseWindowSeconds()
                 ),
                 workerId
         ).stream().findFirst();

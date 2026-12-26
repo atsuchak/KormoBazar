@@ -20,6 +20,14 @@ public class AuditRepository {
     public static final String DISPUTE = "DISPUTE";
     public static final String APPEAL = "APPEAL";
     public static final String CATEGORY = "CATEGORY";
+    public static final String DAMAGE_CLAIM = "DAMAGE_CLAIM";
+    public static final String OWNER_APPEAL = "OWNER_APPEAL";
+    public static final String RENTAL = "RENTAL";
+
+    /** These two are not one thing of many, so their target id is 0. */
+    public static final String SETTINGS = "SETTINGS";
+    public static final String EXPORT = "EXPORT";
+    public static final String ANNOUNCEMENT = "ANNOUNCEMENT";
 
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;

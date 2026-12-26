@@ -120,6 +120,8 @@ export interface CustomerHome {
   categories: WorkCategory[];
   /** Taka that confirms a booking for a later day. */
   advanceAmount: number;
+  /** How long a slot is kept for the payment. */
+  holdMinutes: number;
   /** Null unless the account is suspended. */
   suspensionReason: string | null;
 }
@@ -145,6 +147,8 @@ export interface MapWorker extends GeoPoint, Omit<MarketplaceLaborItem, "area" |
 
 export interface WorkerMapData {
   center: GeoPoint;
+  /** How far around the center workers were looked for. */
+  radiusKm: number;
   /** Nearest first. */
   workers: MapWorker[];
 }
@@ -223,15 +227,20 @@ export interface AppNotification {
     | "RENT_ACCEPTED"
     | "RENT_DECLINED"
     | "RENT_EXPIRED"
+    | "RENT_CONFIRMED"
+    | "RENT_UNPAID"
     | "RENT_CANCELLED"
     | "RENT_HANDOVER"
     | "RENT_HANDOVER_REJECTED"
     | "RENT_STARTED"
     | "RENT_RETURN"
     | "RENT_RETURN_REJECTED"
+    | "RENT_RETURN_REMINDER"
     | "RENT_COMPLETED"
     | "RENT_OVERDUE"
     | "RENT_NO_SHOW"
+    | "RENT_DAMAGE_REPORTED"
+    | "RENT_DAMAGE_DECIDED"
     | "ACCOUNT_WARNING"
     | "ACCOUNT_SUSPENDED"
     | "SUSPENSION_ENDED"
@@ -241,9 +250,14 @@ export interface AppNotification {
     | "DISPUTE_OPENED"
     | "DISPUTE_DECIDED"
     | "APPEAL_ACCEPTED"
-    | "APPEAL_REJECTED";
+    | "APPEAL_REJECTED"
+    | "OWNER_APPEAL_ACCEPTED"
+    | "OWNER_APPEAL_REJECTED"
+    | "ANNOUNCEMENT";
   /** A name, an area, a job title, an amount in taka or the reason of an admin, depending on the type. */
   subject: string;
+  /** The English text of an announcement, whose subject is the Bangla one. Null for the others. */
+  subjectEn: string | null;
   linkId: number;
   read: boolean;
   createdAt: string;
@@ -309,7 +323,7 @@ export interface WorkRequest {
   /** The customer took the listed price, so the worker was not asked. */
   autoAccepted: boolean;
   /** Taka to pay, only while AWAITING_PAYMENT. */
-  advanceAmount: number | null;
+  advanceAmount: number;
   /** Who says that the work is done, while the other side has not answered yet. */
   completionBy: "CUSTOMER" | "WORKER" | null;
   /** The confirmed work can still be cancelled. */
@@ -585,6 +599,8 @@ export interface MyMachines {
   radiusKm: number;
   /** True after too many cancelled rentals. */
   blocked: boolean;
+  /** Against the block, null for an owner who is not blocked. An accepted appeal ends the block. */
+  appeal: { status: "OPEN" | "REJECTED" | null; decisionReason: string | null } | null;
 }
 
 export interface Rental {
@@ -610,12 +626,16 @@ export interface Rental {
   note: string | null;
   status:
     | "REQUESTED"
+    /** The owner agreed, the renter has to pay the deposit. */
+    | "AWAITING_PAYMENT"
     | "CONFIRMED"
     /** The owner says that the renter has the machine, the renter has to agree. */
     | "HANDOVER_SUBMITTED"
     | "IN_USE"
     /** The renter says that the machine is back, the owner has to agree. */
     | "RETURN_SUBMITTED"
+    /** The owner reported damage, an admin decides. */
+    | "DISPUTED"
     | "COMPLETED"
     | "DECLINED"
     | "CANCELLED"
@@ -638,6 +658,36 @@ export interface Rental {
   lateFine: number;
   /** True when this user has rated the other side. */
   rated: boolean;
+  /** When the time to pay the deposit ends or ended. Null when the owner never agreed. */
+  payBy: string | null;
+  /** Null when the rental ended without one, or is older than deposits. */
+  deposit: RentalDeposit | null;
+  /** What the renter gets back after cancelling now, null when nothing was paid or for the owner. */
+  cancelRefund: number | null;
+  /** What the owner reported at the return, null without any. */
+  damage: {
+    status: "OPEN" | "APPROVED" | "REJECTED";
+    text: string | null;
+    claimed: number;
+    /** Added to the rent, null unless it is approved. */
+    approved: number | null;
+    decisionReason: string | null;
+    /** For a renter who has not said anything yet. */
+    canAnswer: boolean;
+  } | null;
+  /** When the owner said that the machine is overdue and not back. */
+  notBackReportedAt: string | null;
+}
+
+/** Where the deposit goes, as it looks now until the rental is over. */
+export interface RentalDeposit {
+  amount: number;
+  paid: boolean;
+  toOwner: number;
+  toRenter: number;
+  toKormoBazar: number;
+  /** What the renter still pays to the owner by hand. */
+  cash: number;
 }
 
 export interface ChatMessage {
@@ -840,6 +890,16 @@ export function postAdmin<T>(path: string, body: Record<string, unknown> = {}): 
   return requestJson<T>(`/api/admin/${path}`, { method: "POST", body: JSON.stringify(body) }, true);
 }
 
+/** The rows of a list as a CSV file. `path` comes after /api/admin/export/. */
+export async function exportAsAdmin(path: string): Promise<Blob> {
+  const load = async (renew: boolean) =>
+    fetch(`/api/admin/export/${path}`, { method: "POST", headers: { Authorization: `Bearer ${await getAccessToken(renew)}` } });
+  let res = await load(false);
+  if (res.status === 401) res = await load(true);
+  if (!res.ok) throw new ApiError("The export did not work", res.status);
+  return res.blob();
+}
+
 /** Signs out and opens the main page, or the sign-in of the admin panel. */
 export async function leaveAccount(): Promise<void> {
   clearUserSession();
@@ -968,6 +1028,11 @@ export function fetchBusyTimes(workerId: number): Promise<BusyTime[]> {
 /** Returns the address of the SSLCommerz page where the advance is paid. */
 export function startPayment(requestId: number): Promise<{ url: string }> {
   return requestJson<{ url: string }>(`/api/customer/work-requests/${requestId}/pay`, { method: "POST" }, true);
+}
+
+/** The same for the deposit of a rental. */
+export function startDeposit(rentalId: number): Promise<{ url: string }> {
+  return requestJson<{ url: string }>(`/api/rentals/${rentalId}/pay`, { method: "POST" }, true);
 }
 
 export function fetchNotifications(): Promise<NotificationList> {
@@ -1235,8 +1300,28 @@ export function answerRentalStep(id: number, step: "handover" | "return", answer
   return requestJson<Rental>(`/api/rentals/${id}/${step}/${answer}`, { method: "POST" }, true);
 }
 
+/** From the owner, when the machine is overdue. */
+export function reportNotBack(id: number): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/not-back`, { method: "POST" }, true);
+}
+
 export function reportRentalNoShow(id: number): Promise<Rental> {
   return requestJson<Rental>(`/api/rentals/${id}/no-show`, { method: "POST" }, true);
+}
+
+/** Instead of confirming the return. An admin decides about it. */
+export function reportDamage(id: number, text: string, amount: number): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/damage`, { method: "POST", body: JSON.stringify({ text, amount }) }, true);
+}
+
+/** What the renter says about the damage, once. */
+export function answerDamage(id: number, text: string): Promise<Rental> {
+  return requestJson<Rental>(`/api/rentals/${id}/damage/statement`, { method: "POST", body: JSON.stringify({ text }) }, true);
+}
+
+/** Of an owner who may no longer rent out machines, once for each block. */
+export function appealAgainstBlock(text: string): Promise<MyMachines> {
+  return requestJson<MyMachines>("/api/owner-appeals", { method: "POST", body: JSON.stringify({ text }) }, true);
 }
 
 export function rateRental(id: number, rating: number): Promise<Rental> {
@@ -1428,7 +1513,9 @@ export interface AdminStatusChange {
 
 export interface AdminPayment {
   id: number;
-  requestId: number;
+  /** Null for the deposit of a rental, then rentalId is set. */
+  requestId: number | null;
+  rentalId: number | null;
   payer: AdminPerson;
   status: "INITIATED" | "PAID" | "NEEDS_REVIEW" | "FAILED" | "REFUNDED" | "CLOSED";
   /** What the app asked for. */
@@ -1442,7 +1529,8 @@ export interface AdminPayment {
 export interface AdminPayout {
   id: number;
   paymentId: number;
-  requestId: number;
+  requestId: number | null;
+  rentalId: number | null;
   user: AdminPerson;
   /** True when it goes back to the payer. */
   refund: boolean;
@@ -1487,6 +1575,11 @@ export interface AdminRental {
   /** As the owner sees it. */
   rental: Rental;
   timeline: AdminStatusChange[];
+  payments: AdminPayment[];
+  payouts: AdminPayout[];
+  /** When the server got the photos, null without any. */
+  handoverPhotosAt: string | null;
+  returnPhotosAt: string | null;
 }
 
 export interface AdminPaymentDetails {
@@ -1532,7 +1625,14 @@ export interface AuditEntry {
     | "DECIDE_DISPUTE"
     | "DECIDE_APPEAL"
     | "ADD_CATEGORY"
-    | "EDIT_CATEGORY";
+    | "EDIT_CATEGORY"
+    | "CHANGE_SETTINGS"
+    | "SEND_ANNOUNCEMENT"
+    | "CHECK_HINT"
+    | "EXPORT_DATA"
+    | "DECIDE_DAMAGE"
+    | "DECIDE_OWNER_APPEAL"
+    | "REMIND_RENTER";
   targetType: string;
   targetId: number;
   targetName: string | null;
@@ -1548,6 +1648,9 @@ export interface AdminCounts {
   reports: number;
   disputes: number;
   appeals: number;
+  damageClaims: number;
+  ownerAppeals: number;
+  notBack: number;
 }
 
 export interface AdminReport {
@@ -1642,6 +1745,69 @@ export interface AdminAppeal {
   createdAt: string;
 }
 
+export interface AdminDamageClaim {
+  id: number;
+  rentalId: number;
+  machineName: string;
+  owner: AdminPerson;
+  renter: AdminPerson;
+  claimed: number;
+  approved: number | null;
+  status: "OPEN" | "APPROVED" | "REJECTED";
+  createdAt: string;
+}
+
+export interface AdminDamageDetails {
+  claim: AdminDamageClaim;
+  ownerStatement: string | null;
+  renterStatement: string | null;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export interface AdminOwnerAppeal {
+  id: number;
+  user: AdminPerson;
+  status: "OPEN" | "ACCEPTED" | "REJECTED";
+  createdAt: string;
+}
+
+/** A rental the owner gave up. */
+export interface AdminBlockCause {
+  rentalId: number;
+  machineName: string;
+  renter: AdminPerson;
+  startAt: string;
+  /** OWNER_NO_SHOW when the renter reported it. */
+  reason: string;
+  note: string | null;
+  cancelledAt: string;
+}
+
+export interface AdminOwnerAppealDetails {
+  appeal: AdminOwnerAppeal;
+  statement: string;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  causes: AdminBlockCause[];
+}
+
+/** A machine that should be back by now. */
+export interface AdminOverdueRental {
+  id: number;
+  machineName: string;
+  renter: AdminPerson;
+  renterPhone: string | null;
+  owner: AdminPerson;
+  endAt: string;
+  /** When the owner reported it, null when that did not happen. */
+  notBackReportedAt: string | null;
+  /** The next rental of this machine, null without one. */
+  next: { id: number; renter: AdminPerson; status: string; startAt: string } | null;
+}
+
 export interface AdminContent {
   id: number;
   title: string;
@@ -1661,4 +1827,78 @@ export interface AdminCategory {
   active: boolean;
   /** Gigs, job posts and workers, or machines. */
   uses: number;
+}
+
+export interface AdminNumbers {
+  newUsers: number;
+  workRequests: number;
+  confirmed: number;
+  completed: number;
+  cancelled: number;
+  rentals: number;
+  kept: number;
+}
+
+export interface AdminDashboard {
+  /** First and last day of the period. */
+  from: string;
+  to: string;
+  open: { kind: "PAYMENTS" | "REPORTS" | "DISPUTES" | "APPEALS" | "DAMAGE" | "OWNER_APPEALS" | "NOT_BACK"; count: number; oldest: string | null }[];
+  now: AdminNumbers;
+  before: AdminNumbers;
+  onlineWorkers: number;
+  /** At least the last 7 days. */
+  days: { day: string; requests: number; completed: number }[];
+  categories: { name: string; count: number }[];
+}
+
+/** Demand in a square of about 2 km around the point. */
+export interface DemandArea extends GeoPoint {
+  area: string;
+  requests: number;
+  workers: number;
+  online: number;
+}
+
+/** Live requests of one area and category that ended without a worker. */
+export interface FailedSearches {
+  area: string;
+  category: string;
+  total: number;
+  failed: number;
+  nobodyNearby: number;
+  nobodyAccepted: number;
+  customerCancelled: number;
+  hour: number;
+}
+
+export interface AdminHint {
+  key: string;
+  kind: "SHARED_BKASH" | "CANCELLATIONS" | "MUTUAL_FIVE_STARS";
+  users: AdminPerson[];
+  count: number;
+  latest: string | null;
+}
+
+export interface AdminSetting {
+  name: string;
+  value: number;
+  defaultValue: number;
+  min: number;
+  max: number;
+}
+
+export type AnnouncementAudience = "ALL" | "CUSTOMER" | "WORKER";
+
+export interface AdminAnnouncement {
+  id: number;
+  adminName: string;
+  audience: AnnouncementAudience;
+  textBn: string;
+  textEn: string;
+  push: boolean;
+  sent: number;
+  createdAt: string;
+  /** Null while it is still being sent. */
+  finishedAt: string | null;
 }

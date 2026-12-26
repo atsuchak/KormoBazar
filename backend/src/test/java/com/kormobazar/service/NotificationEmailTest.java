@@ -72,7 +72,7 @@ class NotificationEmailTest {
     }
 
     private static Saved news(Long userId, Type type) {
-        return new Saved(userId, new Notification(3L, type, "Area", 7L, false, OffsetDateTime.now()));
+        return new Saved(userId, new Notification(3L, type, "Area", null, 7L, false, OffsetDateTime.now()));
     }
 
     private static Receipt receipt(String advance) {

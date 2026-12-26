@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
-import { notificationContent, notificationHref } from "@/data/notificationContent";
+import { notificationContent, notificationHref, notificationText } from "@/data/notificationContent";
 import { formatMoment } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
@@ -41,7 +41,7 @@ export function NotificationList({ worker = false, limit }: { worker?: boolean; 
           >
             <span className="min-w-0 flex-1">
               <span className={`block text-base leading-6 break-words ${item.read ? "" : "font-medium"}`}>
-                {copy.text[item.type](item.subject)}
+                {notificationText(item, lang)}
               </span>
               <span className="block text-sm leading-5 text-ink-soft">{formatMoment(item.createdAt, lang)}</span>
             </span>

@@ -405,6 +405,20 @@ class CaseTest {
     }
 
     @Test
+    void chatOfADisputeIsReadOnPurpose() throws Exception {
+        Long id = refused(confirmed(), 0);
+        chatService.send(worker, id, "The wall is done");
+        open(id, worker);
+        String path = "/api/admin/disputes/" + disputeOf(id) + "/chat";
+        mvc.perform(as(customer, post(path))).andExpect(status().isForbidden());
+        assertEquals(0, audits("READ_CHAT", disputeOf(id)));
+        mvc.perform(as(admin, post(path))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[0].text").value("The wall is done"));
+        assertEquals(1, audits("READ_CHAT", disputeOf(id)));
+        mvc.perform(as(admin, post("/api/admin/disputes/0/chat"))).andExpect(status().isNotFound());
+    }
+
+    @Test
     void completedDisputeChargesExtraTimeOnlyWhenTheAdminSaysSo() {
         Long without = refused(confirmed(), 60);
         advance(without);
@@ -511,6 +525,7 @@ class CaseTest {
         Machine machine = machine(worker);
         Long rental = machineService.rent(customer, machine.id(), rent()).id();
         machineService.accept(worker, rental);
+        machineService.confirmPaid(rental, customer);
         jdbc.update("""
                 UPDATE machine_rentals SET start_at = NOW() - INTERVAL '2 days', end_at = NOW() + INTERVAL '1 day' WHERE id = ?
                 """, rental);

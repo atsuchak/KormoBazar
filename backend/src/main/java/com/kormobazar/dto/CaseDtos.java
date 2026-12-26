@@ -3,6 +3,8 @@ package com.kormobazar.dto;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import com.kormobazar.dto.AdminDtos.Person;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -135,6 +137,42 @@ public final class CaseDtos {
 
     /** @param reason the user reads it */
     public record DecideAppeal(boolean accept, @NotBlank @Size(max = 500) String reason) {}
+
+    // Damage of rented machines
+
+    /** @param approved null unless an admin approved it, never more than claimed */
+    public record DamageRow(
+            Long id, Long rentalId, String machineName, Person owner, Person renter, BigDecimal claimed, BigDecimal approved,
+            String status, OffsetDateTime createdAt) {}
+
+    public record DamageDetails(
+            DamageRow claim, String ownerStatement, String renterStatement, String decisionReason, String decidedBy,
+            OffsetDateTime decidedAt) {}
+
+    /** @param amount only when it is approved. @param reason both sides read it */
+    public record DecideDamage(
+            boolean approve, @DecimalMin("1") @Digits(integer = 9, fraction = 2) BigDecimal amount,
+            @NotBlank @Size(max = 500) String reason) {
+
+        @AssertTrue(message = "Enter an amount only for a claim that you approve")
+        public boolean isAmountGiven() {
+            return approve == (amount != null);
+        }
+    }
+
+    // Owners who may no longer rent out machines
+
+    public record OwnerAppealRow(Long id, Person user, String status, OffsetDateTime createdAt) {}
+
+    /** @param causes the cancellations and no-shows behind the block, newest first */
+    public record OwnerAppealDetails(
+            OwnerAppealRow appeal, String statement, String decisionReason, String decidedBy, OffsetDateTime decidedAt,
+            List<BlockCause> causes) {}
+
+    /** One rental the owner gave up. The reason OWNER_NO_SHOW means that the renter reported it. */
+    public record BlockCause(
+            Long rentalId, String machineName, Person renter, OffsetDateTime startAt, String reason, String note,
+            OffsetDateTime cancelledAt) {}
 
     // Content
 

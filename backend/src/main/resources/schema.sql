@@ -544,16 +544,17 @@ CREATE TABLE IF NOT EXISTS machine_rental_history (
 CREATE INDEX IF NOT EXISTS idx_machine_rental_history_rental ON machine_rental_history (rental_id);
 
 -- 17. Handover, return and chat of machine rentals (same as migrations/020_machine_handover_chat.sql)
--- CONFIRMED -> HANDOVER_SUBMITTED (owner took photos) -> IN_USE (renter agreed)
+-- AWAITING_PAYMENT (owner accepted) -> CONFIRMED (deposit paid) -> HANDOVER_SUBMITTED (owner took photos) -> IN_USE (renter agreed)
 -- -> RETURN_SUBMITTED (renter took photos) -> COMPLETED (owner agreed, or no answer).
+-- Or RETURN_SUBMITTED -> DISPUTED (owner reported damage) -> COMPLETED (an admin decided), see migration 033.
 ALTER TABLE machine_rentals DROP CONSTRAINT IF EXISTS machine_rentals_status_check;
 ALTER TABLE machine_rentals ADD CONSTRAINT machine_rentals_status_check CHECK (status IN
-    ('REQUESTED', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'COMPLETED',
-     'DECLINED', 'CANCELLED', 'EXPIRED'));
+    ('REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED',
+     'COMPLETED', 'DECLINED', 'CANCELLED', 'EXPIRED'));
 ALTER TABLE machine_rentals DROP CONSTRAINT IF EXISTS no_overlapping_rentals;
 ALTER TABLE machine_rentals ADD CONSTRAINT no_overlapping_rentals EXCLUDE USING gist
     (machine_id WITH =, tstzrange(start_at, end_at) WITH &&)
-    WHERE (status IN ('CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED'));
+    WHERE (status IN ('AWAITING_PAYMENT', 'CONFIRMED', 'HANDOVER_SUBMITTED', 'IN_USE', 'RETURN_SUBMITTED', 'DISPUTED'));
 -- When the renter gave the machine back. The late fee counts up to here.
 ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS return_submitted_at TIMESTAMPTZ;
 ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS overdue_notified BOOLEAN NOT NULL DEFAULT FALSE;
@@ -719,3 +720,104 @@ CREATE INDEX IF NOT EXISTS idx_no_show_appeals_open ON no_show_appeals (id) WHER
 -- The app picks the drawing by this key, so an admin can change the name.
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS icon VARCHAR(100);
 UPDATE categories SET icon = name WHERE icon IS NULL;
+
+-- 24. Settings and announcements (same as migrations/028_settings_announcements.sql)
+-- Values an admin has changed. The others come from application.properties.
+CREATE TABLE IF NOT EXISTS app_settings (
+    name VARCHAR(50) PRIMARY KEY,
+    value INTEGER NOT NULL
+);
+
+-- The terms a booking was made with, so a new setting does not change it. The defaults are the only terms there were
+-- before settings could be changed, and live work has no advance.
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS advance_amount INTEGER NOT NULL DEFAULT 500;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS advance_customer_share INTEGER NOT NULL DEFAULT 200;
+ALTER TABLE work_requests ADD COLUMN IF NOT EXISTS advance_worker_share INTEGER NOT NULL DEFAULT 200;
+
+-- Messages to many users. They are sent in batches in the order of the user ids, last_user_id is how far it got.
+CREATE TABLE IF NOT EXISTS announcements (
+    id BIGSERIAL PRIMARY KEY,
+    request_key UUID NOT NULL UNIQUE,
+    admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    audience VARCHAR(20) NOT NULL CHECK (audience IN ('ALL', 'CUSTOMER', 'WORKER')),
+    text_bn VARCHAR(500) NOT NULL,
+    text_en VARCHAR(500) NOT NULL,
+    push BOOLEAN NOT NULL,
+    last_user_id BIGINT NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_open ON announcements (id) WHERE finished_at IS NULL;
+
+-- Only announcements have a text of their own for each language. title holds the Bangla one.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS title_en VARCHAR(500);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_announcement ON notifications (user_id, link_id) WHERE type = 'ANNOUNCEMENT';
+
+-- 25. Insights (same as migrations/029_admin_insights.sql)
+-- Suspicious activity an admin has looked at. The key names the users and the latest event, so news makes a new hint.
+CREATE TABLE IF NOT EXISTS checked_hints (
+    hint_key TEXT PRIMARY KEY,
+    checked_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- The dashboard counts what happened in a period.
+CREATE INDEX IF NOT EXISTS idx_work_requests_created ON work_requests (created_at);
+CREATE INDEX IF NOT EXISTS idx_work_requests_completed ON work_requests (completed_at) WHERE completed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_work_request_history_created ON work_request_history (created_at);
+CREATE INDEX IF NOT EXISTS idx_machine_rentals_created ON machine_rentals (created_at);
+CREATE INDEX IF NOT EXISTS idx_users_bkash ON users (bkash_number) WHERE bkash_number IS NOT NULL;
+
+-- 26. Deposit of machine rentals (same as migrations/031_rental_deposit.sql)
+-- An accepted rental is AWAITING_PAYMENT until the deposit is paid, see migration 020 for the status itself.
+-- pay_by stays afterwards, so an EXPIRED rental shows whether the answer or the payment was missing.
+ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS pay_by TIMESTAMPTZ;
+
+-- A payment is the advance of work or the deposit of a rental.
+ALTER TABLE advance_payments ALTER COLUMN request_id DROP NOT NULL;
+ALTER TABLE advance_payments ADD COLUMN IF NOT EXISTS rental_id BIGINT REFERENCES machine_rentals(id) ON DELETE RESTRICT;
+ALTER TABLE advance_payments DROP CONSTRAINT IF EXISTS advance_payments_one_source;
+ALTER TABLE advance_payments ADD CONSTRAINT advance_payments_one_source CHECK (num_nonnulls(request_id, rental_id) = 1);
+CREATE INDEX IF NOT EXISTS idx_advance_payments_rental ON advance_payments (rental_id) WHERE rental_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_advance_payments_one_deposit ON advance_payments (rental_id) WHERE status = 'PAID';
+
+-- 27. Damage claims and appeals of blocked owners (same as migrations/033_damage_claims_owner_appeals.sql)
+-- The owner says that the machine came back damaged. The rental is DISPUTED until an admin decides, see migration 020
+-- for the status itself. What is approved is added to the rent.
+CREATE TABLE IF NOT EXISTS rental_damage_claims (
+    id BIGSERIAL PRIMARY KEY,
+    rental_id BIGINT NOT NULL UNIQUE REFERENCES machine_rentals(id) ON DELETE CASCADE,
+    owner_statement VARCHAR(1000),
+    renter_statement VARCHAR(1000),
+    claimed_amount NUMERIC(12, 2) NOT NULL CHECK (claimed_amount > 0),
+    approved_amount NUMERIC(12, 2) CHECK (approved_amount > 0 AND approved_amount <= claimed_amount),
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'APPROVED', 'REJECTED')),
+    decision_reason VARCHAR(500),
+    decided_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ((status = 'APPROVED') = (approved_amount IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_rental_damage_claims_open ON rental_damage_claims (id) WHERE status = 'OPEN';
+
+-- An owner who may no longer rent out disagrees, once for each block. block_history_id is the cancellation in
+-- machine_rental_history that was one too many. After an accepted appeal only later cancellations count.
+CREATE TABLE IF NOT EXISTS owner_appeals (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    block_history_id BIGINT NOT NULL,
+    statement VARCHAR(1000) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'ACCEPTED', 'REJECTED')),
+    decision_reason VARCHAR(500),
+    decided_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, block_history_id)
+);
+CREATE INDEX IF NOT EXISTS idx_owner_appeals_open ON owner_appeals (id) WHERE status = 'OPEN';
+
+-- 28. Machines that did not come back (same as migrations/034_machine_not_back.sql)
+-- The owner says that the machine is overdue and not back. Admins then remind the renter.
+ALTER TABLE machine_rentals ADD COLUMN IF NOT EXISTS not_back_reported_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_machine_rentals_not_back ON machine_rentals (id) WHERE not_back_reported_at IS NOT NULL;

@@ -10,9 +10,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -29,7 +31,7 @@ public class AdminPaymentRepository {
             FROM advance_payments p JOIN users u ON u.id = p.payer_id""";
 
     private static final String PAYOUTS = """
-            SELECT o.id, o.payment_id, p.request_id, o.user_id, u.full_name AS user_name, o.user_id = p.payer_id AS refund,
+            SELECT o.id, o.payment_id, p.request_id, p.rental_id, o.user_id, u.full_name AS user_name, o.user_id = p.payer_id AS refund,
                    CASE WHEN o.sent_at IS NULL THEN 'WAITING_FOR_BKASH' ELSE 'RECORDED' END AS status, o.amount,
                    LEFT(o.bkash_number, 2) || '******' || RIGHT(o.bkash_number, 3) AS bkash_number,
                    o.created_at AS date, o.sent_at
@@ -42,7 +44,8 @@ public class AdminPaymentRepository {
     private static final RowMapper<PayoutRow> PAYOUT = (rs, rowNum) -> new PayoutRow(
             rs.getLong("id"),
             rs.getLong("payment_id"),
-            rs.getLong("request_id"),
+            rs.getObject("request_id", Long.class),
+            rs.getObject("rental_id", Long.class),
             AdminBookingRepository.person(rs, "user_id", "user_name"),
             rs.getBoolean("refund"),
             rs.getString("status"),
@@ -57,8 +60,8 @@ public class AdminPaymentRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    /** @param refundable null when the amount that arrived is not known or not in taka */
-    public record InReview(Long payerId, Long requestId, String status, BigDecimal amount, BigDecimal refundable) {}
+    /** @param linkId the work request, or a rental with a minus. @param refundable null when the amount that arrived is not known or not in taka */
+    public record InReview(Long payerId, Long linkId, String status, BigDecimal amount, BigDecimal refundable) {}
 
     /** Null filters are left out, an unknown sort column means the newest first. */
     public Page<PaymentRow> findPayments(
@@ -88,32 +91,44 @@ public class AdminPaymentRepository {
                 id).stream().findFirst();
     }
 
-    public List<PaymentRow> findPaymentsOf(Long requestId) {
-        return jdbcTemplate.query("SELECT t.* FROM (" + PAYMENTS + ") t WHERE t.request_id = ? ORDER BY t.id", PAYMENT, requestId);
+    /** One of the ids is null, here and in {@link #findPayoutsOf}. */
+    public List<PaymentRow> findPaymentsOf(Long requestId, Long rentalId) {
+        return jdbcTemplate.query("SELECT t.* FROM (" + PAYMENTS + ") t WHERE t.request_id = ? OR t.rental_id = ? ORDER BY t.id",
+                PAYMENT, requestId, rentalId);
     }
 
-    public List<PayoutRow> findPayoutsOf(Long requestId) {
-        return jdbcTemplate.query("SELECT t.* FROM (" + PAYOUTS + ") t WHERE t.request_id = ? ORDER BY t.id", PAYOUT, requestId);
+    public List<PayoutRow> findPayoutsOf(Long requestId, Long rentalId) {
+        return jdbcTemplate.query("SELECT t.* FROM (" + PAYOUTS + ") t WHERE t.request_id = ? OR t.rental_id = ? ORDER BY t.id",
+                PAYOUT, requestId, rentalId);
+    }
+
+    /** @param from first and @param to last day in Bangladesh */
+    public PaymentTotals findTotals(LocalDate from, LocalDate to) {
+        return findTotals(startOf(from), startOf(to == null ? null : to.plusDays(1)));
     }
 
     /**
-     * Follows the money that arrived in the period, so the parts always add up to what was received. An advance is
-     * held as long as the work is confirmed and nothing of it was shared out.
+     * Follows the money that arrived in the period, so the parts always add up to what was received. An advance or
+     * a deposit is held as long as the work or rental is confirmed and nothing of it was shared out.
+     *
+     * @param to not included
      */
-    public PaymentTotals findTotals(LocalDate from, LocalDate to) {
+    public PaymentTotals findTotals(OffsetDateTime from, OffsetDateTime to) {
         return jdbcTemplate.queryForObject("""
                 WITH arrived AS (
-                    SELECT p.payer_id, COALESCE(p.gateway_amount, p.amount) AS amount, p.status = 'PAID' AND r.status = 'CONFIRMED' AS open,
+                    SELECT p.payer_id, COALESCE(p.gateway_amount, p.amount) AS amount,
+                           p.status = 'PAID' AND (r.status = 'CONFIRMED' OR t.status IN %s) AS open,
                            COALESCE(o.refunded, 0) AS refunded, COALESCE(o.to_workers, 0) AS to_workers
                     FROM advance_payments p
-                    JOIN work_requests r ON r.id = p.request_id
+                    LEFT JOIN work_requests r ON r.id = p.request_id
+                    LEFT JOIN machine_rentals t ON t.id = p.rental_id
                     LEFT JOIN LATERAL (
                         SELECT SUM(x.amount) FILTER (WHERE x.user_id = p.payer_id) AS refunded,
                                SUM(x.amount) FILTER (WHERE x.user_id <> p.payer_id) AS to_workers
                         FROM payouts x WHERE x.payment_id = p.id) o ON TRUE
                     WHERE p.status IN ('PAID', 'REFUNDED')
-                      AND (?::date IS NULL OR p.paid_at >= ?::date::timestamp AT TIME ZONE 'Asia/Dhaka')
-                      AND (?::date IS NULL OR p.paid_at < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')
+                      AND (?::timestamptz IS NULL OR p.paid_at >= ?::timestamptz)
+                      AND (?::timestamptz IS NULL OR p.paid_at < ?::timestamptz)
                 ), sums AS (
                     SELECT COALESCE(SUM(amount), 0) AS received, COALESCE(SUM(refunded), 0) AS refunded,
                            COALESCE(SUM(to_workers), 0) AS to_workers,
@@ -121,7 +136,7 @@ public class AdminPaymentRepository {
                     FROM arrived
                 )
                 SELECT *, received - refunded - to_workers - held AS kept FROM sums
-                """,
+                """.formatted(RentalRepository.ACTIVE),
                 (rs, rowNum) -> new PaymentTotals(
                         rs.getBigDecimal("received"),
                         rs.getBigDecimal("refunded"),
@@ -138,12 +153,12 @@ public class AdminPaymentRepository {
     /** Locked, so the second of two decisions sees the first one. */
     public Optional<InReview> lock(Long id) {
         return jdbcTemplate.query("""
-                SELECT payer_id, request_id, status, amount, CASE WHEN %s THEN gateway_amount END AS refundable
+                SELECT payer_id, COALESCE(request_id, -rental_id) AS link_id, status, amount, CASE WHEN %s THEN gateway_amount END AS refundable
                 FROM advance_payments WHERE id = ? FOR UPDATE
                 """.formatted(REFUNDABLE),
                 (rs, rowNum) -> new InReview(
                         rs.getLong("payer_id"),
-                        rs.getLong("request_id"),
+                        rs.getLong("link_id"),
                         rs.getString("status"),
                         rs.getBigDecimal("amount"),
                         rs.getBigDecimal("refundable")),
@@ -154,31 +169,58 @@ public class AdminPaymentRepository {
         jdbcTemplate.update("UPDATE advance_payments SET status = ? WHERE id = ?", status, id);
     }
 
-    /** @param query a booking id or a part of the user's name */
+    /** Every payment that fits, one after the other. */
+    public void forEachPayment(String query, String status, LocalDate from, LocalDate to, Consumer<PaymentRow> each) {
+        AdminRepository.stream(jdbcTemplate, "SELECT t.* " + matching(PAYMENTS) + " ORDER BY t.id",
+                rs -> each.accept(PAYMENT.mapRow(rs, 0)), filters(query, status, from, to));
+    }
+
+    public void forEachPayout(String query, String status, LocalDate from, LocalDate to, Consumer<PayoutRow> each) {
+        AdminRepository.stream(jdbcTemplate, "SELECT t.* " + matching(PAYOUTS) + " ORDER BY t.id",
+                rs -> each.accept(PAYOUT.mapRow(rs, 0)), filters(query, status, from, to));
+    }
+
+    private static OffsetDateTime startOf(LocalDate day) {
+        return day == null ? null : day.atStartOfDay(ZoneId.of("Asia/Dhaka")).toOffsetDateTime();
+    }
+
+    /** Takes {@link #filters}. */
+    private static String matching(String rows) {
+        return """
+                FROM (%s) t
+                WHERE (COALESCE(t.request_id, t.rental_id)::text = ? OR t.user_name ILIKE ?)
+                  AND (?::text IS NULL OR t.status = ?)
+                  AND (?::date IS NULL OR t.date >= ?::date::timestamp AT TIME ZONE 'Asia/Dhaka')
+                  AND (?::date IS NULL OR t.date < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')
+                """.formatted(rows);
+    }
+
+    /** @param query the id of a booking or rental, or a part of the user's name */
+    private static Object[] filters(String query, String status, LocalDate from, LocalDate to) {
+        return new Object[] {query.trim(), AdminRepository.like(query), status, status, from, from, to, to};
+    }
+
     private <T> Page<T> find(
             String rows, RowMapper<T> mapper, String query, String status, LocalDate from, LocalDate to, String sort,
             boolean ascending, int limit, int offset) {
         long[] total = {0};
         List<T> items = jdbcTemplate.query("""
-                SELECT t.*, COUNT(*) OVER () AS total FROM (%s) t
-                WHERE (t.request_id::text = ? OR t.user_name ILIKE ?)
-                  AND (?::text IS NULL OR t.status = ?)
-                  AND (?::date IS NULL OR t.date >= ?::date::timestamp AT TIME ZONE 'Asia/Dhaka')
-                  AND (?::date IS NULL OR t.date < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka')
+                SELECT t.*, COUNT(*) OVER () AS total %s
                 ORDER BY %s %s, t.id DESC LIMIT ? OFFSET ?
-                """.formatted(rows, SORT.getOrDefault(sort, "t.date"), ascending ? "ASC" : "DESC"),
+                """.formatted(matching(rows), SORT.getOrDefault(sort, "t.date"), ascending ? "ASC" : "DESC"),
                 (rs, rowNum) -> {
                     total[0] = rs.getLong("total");
                     return mapper.mapRow(rs, rowNum);
                 },
-                query.trim(), AdminRepository.like(query), status, status, from, from, to, to, limit, offset);
+                AdminRepository.paged(filters(query, status, from, to), limit, offset));
         return new Page<>(items, total[0], limit);
     }
 
     private static PaymentRow payment(ResultSet rs) throws SQLException {
         return new PaymentRow(
                 rs.getLong("id"),
-                rs.getLong("request_id"),
+                rs.getObject("request_id", Long.class),
+                rs.getObject("rental_id", Long.class),
                 AdminBookingRepository.person(rs, "payer_id", "user_name"),
                 rs.getString("status"),
                 rs.getBigDecimal("amount"),

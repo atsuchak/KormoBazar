@@ -11,13 +11,12 @@ import { useCustomer } from "@/components/customer/CustomerProvider";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { RefundSplit } from "@/components/customer/RefundSplit";
 import { RequestSlip } from "@/components/customer/RequestSlip";
-import { SearchClock } from "@/components/customer/SearchClock";
+import { Countdown, SearchClock } from "@/components/customer/SearchClock";
 import { WorkerOnMap } from "@/components/customer/WorkerOnMap";
 import { AdminHelp, isWithAdmin } from "@/components/shared/AdminHelp";
 import { BillRows } from "@/components/shared/BillRows";
 import { CancelReasons, CUSTOMER_REASONS, SEARCH_REASONS } from "@/components/shared/CancelReasons";
 import { Icon } from "@/components/worker/icons";
-import { useSecondsUntil } from "@/components/worker/WorkerProvider";
 import { LoadState } from "@/components/worker/WorkerShell";
 import { caseContent } from "@/data/caseContent";
 import { chatContent } from "@/data/chatContent";
@@ -33,7 +32,7 @@ import {
   type AcceptedWorker,
   type WorkRequest,
 } from "@/lib/api";
-import { categoryName, formatCountdown, formatDistance, formatMoment, formatMoney, formatNumber, isPast } from "@/lib/format";
+import { categoryName, formatDistance, formatMoment, formatMoney, formatNumber, isPast } from "@/lib/format";
 import { useLanguage } from "@/lib/language";
 
 export default function CustomerRequestPage() {
@@ -91,14 +90,14 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
   const [lang] = useLanguage();
   const copy = customerContent[lang].status;
   const help = caseContent[lang].help;
-  const { home, refresh } = useCustomer();
+  const { refresh } = useCustomer();
   const { reload: reloadNews } = useNotifications();
   const [asking, setAsking] = useState<"cancel" | "complete" | "noShow" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const { id, kind, status, worker } = request;
   const name = worker?.fullName ?? "";
-  const advance = formatMoney(request.advanceAmount ?? 0, lang);
+  const advance = formatMoney(request.advanceAmount, lang);
   // A direct booking also ends when the worker never answered.
   const missed = kind === "DIRECT" ? copy.late : copy.missed;
   const missedNote = kind === "DIRECT" ? copy.declinedNote : copy.missedNote;
@@ -201,9 +200,9 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
       {status !== "OPEN" && hasDeadline(status) && (
         <Countdown label={copy.holdTime} deadline={receivedAt + (request.secondsLeft ?? 0) * 1000} />
       )}
-      {home && request.refund !== null && status !== "CONFIRMED" && status !== "COMPLETED" && (
+      {request.refund !== null && status !== "CONFIRMED" && status !== "COMPLETED" && (
         <div className="mt-6">
-          <RefundSplit refund={request.refund} advance={home.advanceAmount} cancelled />
+          <RefundSplit refund={request.refund} advance={request.advanceAmount} cancelled />
         </div>
       )}
       {status === "OPEN" && <Steps />}
@@ -282,9 +281,9 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
           (asking === "noShow" ? (
             <div role="group" aria-label={copy.noShowAsk(name)} className="mt-3">
               <p className="mb-3 text-base font-medium">{copy.noShowAsk(name)}</p>
-              {home && request.refund !== null && (
+              {request.refund !== null && (
                 <div className="mb-4">
-                  <RefundSplit refund={home.advanceAmount} advance={home.advanceAmount} cancelled={false} />
+                  <RefundSplit refund={request.advanceAmount} advance={request.advanceAmount} cancelled={false} />
                 </div>
               )}
               <div className="flex gap-3">
@@ -313,9 +312,9 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
               {request.cancellable && kind === "LIVE" && (
                 <p className="-mt-2 mb-3 text-base leading-6 text-ink-soft">{copy.cancelWorkNote}</p>
               )}
-              {home && request.refund !== null && (
+              {request.refund !== null && (
                 <div className="mb-4">
-                  <RefundSplit refund={request.refund} advance={home.advanceAmount} cancelled={false} />
+                  <RefundSplit refund={request.refund} advance={request.advanceAmount} cancelled={false} />
                 </div>
               )}
               <CancelReasons
@@ -334,19 +333,6 @@ function StatusPanel({ request, receivedAt }: { request: WorkRequest; receivedAt
           ))}
       </div>
     </section>
-  );
-}
-
-function Countdown({ label, deadline }: { label: string; deadline: number }) {
-  const [lang] = useLanguage();
-  const seconds = useSecondsUntil(deadline);
-  return (
-    <p className="mt-6 flex items-center justify-between gap-4 rounded-xl bg-amber-100 px-5 py-4 text-base text-amber-950">
-      {label}
-      <span role="timer" className="text-[28px] font-semibold leading-9 tabular-nums">
-        {formatCountdown(seconds, lang)}
-      </span>
-    </p>
   );
 }
 

@@ -18,6 +18,14 @@ interface NavLink {
 }
 
 const NAV: { group: string; links: NavLink[] }[] = [
+  {
+    group: "Overview",
+    links: [
+      { href: "/admin", label: "Dashboard", icon: "home" },
+      { href: "/admin/demand", label: "Demand", icon: "map" },
+      { href: "/admin/hints", label: "Suspicious activity", icon: "help" },
+    ],
+  },
   { group: "People", links: [{ href: "/admin/users", label: "Users", icon: "profile" }] },
   {
     group: "Cases",
@@ -25,19 +33,32 @@ const NAV: { group: string; links: NavLink[] }[] = [
       { href: "/admin/reports", label: "Reports", icon: "flag", count: "reports" },
       { href: "/admin/disputes", label: "Disputes", icon: "help", count: "disputes" },
       { href: "/admin/appeals", label: "No-show appeals", icon: "messages", count: "appeals" },
+      { href: "/admin/damage", label: "Damage claims", icon: "camera", count: "damageClaims" },
+      { href: "/admin/owner-appeals", label: "Owner appeals", icon: "lock", count: "ownerAppeals" },
     ],
   },
   {
     group: "Marketplace",
     links: [
       { href: "/admin/bookings", label: "Bookings", icon: "work" },
+      { href: "/admin/overdue", label: "Overdue machines", icon: "machine", count: "notBack" },
       { href: "/admin/payments", label: "Payments", icon: "taka", count: "paymentsToReview" },
       { href: "/admin/content", label: "Content", icon: "eye" },
       { href: "/admin/categories", label: "Categories", icon: "grid" },
     ],
   },
-  { group: "Records", links: [{ href: "/admin/audit", label: "Audit log", icon: "history" }] },
+  {
+    group: "System",
+    links: [
+      { href: "/admin/announcements", label: "Announcements", icon: "bell" },
+      { href: "/admin/settings", label: "Settings", icon: "settings" },
+      { href: "/admin/audit", label: "Audit log", icon: "history" },
+    ],
+  },
 ];
+
+/** The start page is the beginning of every other address. */
+const isOpen = (href: string, pathname: string) => (href === "/admin" ? pathname === href : pathname.startsWith(href));
 
 const subscribeNever = () => () => {};
 
@@ -54,12 +75,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   if (!allowed) return null;
   const session = getUserSession();
-  const title = NAV.flatMap(({ links }) => links).find(({ href }) => pathname.startsWith(href))?.label;
+  const title = NAV.flatMap(({ links }) => links).find(({ href }) => isOpen(href, pathname))?.label;
 
   return (
     <div lang="en" className="font-english-mode flex h-dvh bg-[#f8f9f8] text-sm text-ink">
       <aside className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-ink/10 bg-white px-3 py-4">
-        <Link href="/admin/users" className={`mx-2 w-fit rounded-lg ${FOCUS}`}>
+        <Link href="/admin" className={`mx-2 w-fit rounded-lg ${FOCUS}`}>
           <BrandLogo size="sm" />
         </Link>
         <Navigation pathname={pathname} />
@@ -116,7 +137,7 @@ function Navigation({ pathname }: { pathname: string }) {
           <h2 className="mb-2 px-3 text-[13px] leading-4 text-ink-soft">{group}</h2>
           <ul className="flex flex-col gap-0.5">
             {links.map(({ href, label, icon, count }) => {
-              const active = pathname.startsWith(href);
+              const active = isOpen(href, pathname);
               return (
                 <li key={href}>
                   <Link
