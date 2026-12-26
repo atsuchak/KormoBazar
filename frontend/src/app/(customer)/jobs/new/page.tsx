@@ -26,7 +26,7 @@ export default function NewJobPage() {
   if (!home.profile.phone) {
     return (
       <div className="mx-auto max-w-2xl">
-        <BackLink href="/requests" />
+        <BackLink href="/requests/posts" />
         <h1 className="text-[30px] font-semibold leading-[1.3]">{nav.post}</h1>
         <p className="mt-4 text-lg leading-7">{copy.postPhone}</p>
         <p className="mt-1 text-base leading-6 text-ink-soft">{copy.postPhoneNote}</p>

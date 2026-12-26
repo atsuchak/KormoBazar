@@ -62,7 +62,7 @@ function JobPostView({ id }: { id: number }) {
     return (
       <div className="py-12 text-center">
         <p className="text-lg">{copy.notFound}</p>
-        <Link href="/requests" className={`mx-auto mt-1 flex h-11 w-fit items-center ${TEXT_LINK}`}>
+        <Link href="/requests/posts" className={`mx-auto mt-1 flex h-11 w-fit items-center ${TEXT_LINK}`}>
           {nav.work}
         </Link>
       </div>
@@ -94,7 +94,7 @@ function JobPostView({ id }: { id: number }) {
   return (
     <div className="mx-auto max-w-5xl">
       <Banner plain className="pt-2 lg:pb-10 lg:pt-6">
-        <BackLink href={isOngoingJob(job) ? "/requests" : "/requests/history"} />
+        <BackLink href={isOngoingJob(job) ? "/requests/posts" : "/requests/history"} />
         <h1 className="max-w-2xl text-[30px] font-semibold leading-[1.3] text-balance lg:text-[40px] [overflow-wrap:anywhere]">
           {job.title}
         </h1>

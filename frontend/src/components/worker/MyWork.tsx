@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { TEXT_LINK } from "@/components/auth/styles";
 import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { PageTabs } from "@/components/shared/PageTabs";
 import { useWorker } from "@/components/worker/WorkerProvider";
 import { PageTitle } from "@/components/worker/WorkerShell";
 import { workerContent } from "@/data/workerContent";
@@ -48,21 +49,7 @@ export function MyWorkTitle({ open }: { open: "ongoing" | "applications" | "hist
   return (
     <>
       <PageTitle>{work.title}</PageTitle>
-      <nav aria-label={work.title} className="mx-5 mb-5 flex gap-7 border-b border-ink/10">
-        {tabs.map(({ key, href, label }) => (
-          <Link
-            key={key}
-            href={href}
-            replace
-            aria-current={key === open ? "page" : undefined}
-            className={`-mb-px flex h-12 items-center border-b-[3px] pt-[3px] text-lg transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${
-              key === open ? "border-clay font-semibold" : "border-transparent text-ink-soft hover:text-ink"
-            }`}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <PageTabs label={work.title} open={open} tabs={tabs} className="mx-5 mb-5" />
     </>
   );
 }

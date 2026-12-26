@@ -7,7 +7,6 @@ import { useCustomer } from "@/components/customer/CustomerProvider";
 import { KindFilter } from "@/components/customer/KindFilter";
 import { NearbyWorkers } from "@/components/customer/NearbyWorkers";
 import { NextBooking } from "@/components/customer/NextBooking";
-import { RequestRow } from "@/components/customer/RequestRow";
 import { GigCard } from "@/components/customer/WorkerCard";
 import { Icon } from "@/components/worker/icons";
 import { LoadState } from "@/components/worker/WorkerShell";
@@ -16,8 +15,8 @@ import { machineContent } from "@/data/machineContent";
 import { fetchNearbyGigs, byUrgency, isOngoing, type GigCard as Gig } from "@/lib/api";
 import { useLanguage } from "@/lib/language";
 
-/** Rows below the one that comes first. */
-const ONGOING_ROWS = 2;
+/** Cards of ongoing work. The others are in My work. */
+const ONGOING_SHOWN = 5;
 
 export default function CustomerHomePage() {
   const [lang] = useLanguage();
@@ -48,16 +47,14 @@ export default function CustomerHomePage() {
                 {copy.all}
               </Link>
             </div>
-            <div className="mt-2">
-              <NextBooking request={ongoing[0]} />
-            </div>
-            {ongoing.length > 1 && (
-              <ul className="mt-2 divide-y divide-ink/10 *:-mx-4 sm:*:mx-0">
-                {ongoing.slice(1, 1 + ONGOING_ROWS).map((request) => (
-                  <RequestRow key={request.id} request={request} />
-                ))}
-              </ul>
-            )}
+            {/* Side by side to swipe on phones, below each other on computers. */}
+            <ul className="-mx-4 mt-1 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-8 sm:scroll-px-8 sm:px-8 lg:mx-0 lg:flex-col lg:px-0">
+              {ongoing.slice(0, ONGOING_SHOWN).map((request) => (
+                <li key={request.id} className={`shrink-0 snap-start ${ongoing.length === 1 ? "w-full" : "w-[84%] sm:w-80 lg:w-full"}`}>
+                  <NextBooking request={request} />
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
@@ -124,7 +121,7 @@ function Services({ kind }: { kind: number | null }) {
         </div>
       )}
       {shown && shown.items.length > 0 && (
-        <ul className="mt-2 grid gap-x-10 border-t border-ink/10 md:grid-cols-2">
+        <ul className="mt-2 grid grid-cols-1 gap-x-10 border-t border-ink/10 md:grid-cols-2">
           {shown.items.map((gig) => (
             <li key={gig.id}>
               <GigCard gig={gig} />
